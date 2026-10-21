@@ -1,0 +1,5 @@
+dev.pawan.rupixo.common_lib.idempotency.SharedResilienceAutoConfiguration
+dev.pawan.rupixo.common_lib.audit.SharedAuditAutoConfiguration
+dev.pawan.rupixo.common_lib.util.SharedSecurityAutoConfiguration
+dev.pawan.rupixo.common_lib.config.SharedKafkaAutoConfiguration
+dev.pawan.rupixo.common_lib.exception.SharedExceptionHandlerAutoConfiguration
