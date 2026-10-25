@@ -1,0 +1,47 @@
+package dev.pawan.rupixo.merchant_service.controller;
+
+
+import dev.pawan.rupixo.common_lib.context.MerchantContext;
+import dev.pawan.rupixo.merchant_service.dto.request.CreateApiKeyRequest;
+import dev.pawan.rupixo.merchant_service.dto.response.ApiKeyCreateResponse;
+import dev.pawan.rupixo.merchant_service.dto.response.ApiKeyResponse;
+import dev.pawan.rupixo.merchant_service.service.ApiKeyService;
+import jakarta.validation.Valid;
+import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.*;
+
+import java.util.List;
+import java.util.UUID;
+
+@RestController
+@RequestMapping("/v1/merchants/api-keys")
+@RequiredArgsConstructor
+public class ApiKeyController {
+
+    private final ApiKeyService apiKeyService;
+    private final MerchantContext merchantContext;
+
+    @PostMapping
+    public ResponseEntity<ApiKeyCreateResponse> create(@Valid @RequestBody CreateApiKeyRequest request) {
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(apiKeyService.create(merchantContext.getMerchantId(), request));
+    }
+
+    @GetMapping
+    public ResponseEntity<List<ApiKeyResponse>> list(){
+        return ResponseEntity.ok(apiKeyService.listByMerchant(merchantContext.getMerchantId()));
+    }
+
+    @DeleteMapping("/{keyId}")
+    public ResponseEntity<Void> revoke(@PathVariable UUID keyId){
+        apiKeyService.revoke(merchantContext.getMerchantId(), keyId);
+        return ResponseEntity.noContent().build();
+    }
+
+    @PostMapping("/{keyId}/rotate")
+    public ResponseEntity<ApiKeyCreateResponse> rotate(@PathVariable UUID keyId){
+        return ResponseEntity.ok(apiKeyService.rotate(merchantContext.getMerchantId(), keyId));
+    }
+}

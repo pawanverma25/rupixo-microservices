@@ -1,0 +1,16 @@
+package dev.pawan.rupixo.merchant_service.dto.response;
+
+import dev.pawan.rupixo.common_lib.enums.BusinessType;
+import dev.pawan.rupixo.common_lib.enums.MerchantStatus;
+
+import java.util.UUID;
+
+public record MerchantResponse(
+        UUID id,
+        String name,
+        String email,
+        String businessName,
+        BusinessType businessType,
+        MerchantStatus merchantStatus
+) {
+}
