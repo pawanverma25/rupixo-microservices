@@ -4,6 +4,7 @@ package dev.pawan.rupixo.operations_service.webhook;
 import dev.pawan.rupixo.common_lib.dto.WebhookTarget;
 import dev.pawan.rupixo.common_lib.enums.WebhookEventStatus;
 import dev.pawan.rupixo.common_lib.util.SignerUtil;
+import dev.pawan.rupixo.operations_service.client.MerchantServiceClient;
 import dev.pawan.rupixo.operations_service.entity.WebhookEvent;
 import dev.pawan.rupixo.operations_service.repository.WebhookEventRepository;
 import lombok.RequiredArgsConstructor;
@@ -26,7 +27,7 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class WebhookKafkaConsumer {
 
-    private final MerchantLookupApi merchantLookupApi;
+    private final MerchantServiceClient merchantServiceClient;
     private final ObjectMapper objectMapper;
     private final WebhookEventRepository webhookEventRepository;
     private final SignerUtil signerUtil;
@@ -54,7 +55,7 @@ public class WebhookKafkaConsumer {
 
             UUID merchantId = UUID.fromString((String) merchantIdObj);
 
-            List<WebhookTarget> targets = merchantLookupApi.getActiveWebhookConfigByEventType(merchantId, eventType);
+            List<WebhookTarget> targets = merchantServiceClient.getActiveConfigsForEvent(merchantId, eventType);
             if (targets.isEmpty()) {
                 log.debug("No webhook target was found, skipping event: {}", eventType);
                 ack.acknowledge();

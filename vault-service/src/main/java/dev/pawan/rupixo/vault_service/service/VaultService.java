@@ -1,5 +1,6 @@
 package dev.pawan.rupixo.vault_service.service;
 
+import dev.pawan.rupixo.common_lib.dto.PaymentProcessorResponse;
 import dev.pawan.rupixo.common_lib.entity.Money;
 import dev.pawan.rupixo.vault_service.dto.request.TokenizeRequest;
 import dev.pawan.rupixo.vault_service.dto.response.TokenizeResponse;

@@ -1,10 +1,12 @@
 package dev.pawan.rupixo.payment_service.service.impl;
 
+import dev.pawan.rupixo.common_lib.dto.FIndOrCreateCustomerRequest;
 import dev.pawan.rupixo.common_lib.enums.EventAggregateType;
 import dev.pawan.rupixo.common_lib.enums.OrderStatus;
 import dev.pawan.rupixo.common_lib.exception.BusinessRuleViolationException;
 import dev.pawan.rupixo.common_lib.exception.DuplicateResourceException;
 import dev.pawan.rupixo.common_lib.exception.ResourceNotFoundException;
+import dev.pawan.rupixo.payment_service.client.CustomerServiceClient;
 import dev.pawan.rupixo.payment_service.dto.request.CreateOrderRequest;
 import dev.pawan.rupixo.payment_service.dto.response.OrderResponse;
 import dev.pawan.rupixo.payment_service.dto.response.PaymentResponse;
@@ -38,7 +40,7 @@ public class OrderServiceImpl implements OrderService {
     private final PaymentMapper paymentMapper;
     private final OrderMapper orderMapper;
 
-    private final CustomerService customerService;
+    private final CustomerServiceClient customerServiceClient;
     private final OutboxEventPublisher outboxEventPublisher;
 
     @Value("${payment_service.order.defaulr-order-expiry-minutes: 30}")
@@ -47,23 +49,23 @@ public class OrderServiceImpl implements OrderService {
     @Override
     @Transactional
     public OrderResponse create(UUID merchantId, CreateOrderRequest orderRequest) {
-        if(orderRequest.receipt() != null && orderRepository.existsByMerchantIdAndReceipt(merchantId, orderRequest.receipt())){
+        if (orderRequest.receipt() != null && orderRepository.existsByMerchantIdAndReceipt(merchantId, orderRequest.receipt())) {
             throw new DuplicateResourceException("ORDER_RECEIPT_DUPLICATE", "Order with receipt already exists: " + orderRequest.receipt());
         }
 
         UUID customerId = null;
-        if(orderRequest.customerDetails() != null) {
-            customerId = customerService.findOrCreateCustomer(
+        if (orderRequest.customerDetails() != null) {
+            customerId = customerServiceClient.findOrCreate(new FIndOrCreateCustomerRequest(
                     merchantId,
                     orderRequest.customerDetails().name(),
                     orderRequest.customerDetails().email(),
-                    orderRequest.customerDetails().phone()
+                    orderRequest.customerDetails().phone())
             );
         }
 
         OrderRecord order = OrderRecord.builder()
                 .receipt(orderRequest.receipt())
-                .amount(orderRequest. amount())
+                .amount(orderRequest.amount())
                 .notes(orderRequest.notes())
                 .merchantId(merchantId)
                 .customerId(customerId)
@@ -76,7 +78,7 @@ public class OrderServiceImpl implements OrderService {
 
         //publish webhook order event here
         outboxEventPublisher.publish(EventAggregateType.ORDER, order.getId(), "ORDER_CREATED",
-                Map.of( "orderId", order.getId().toString(),
+                Map.of("orderId", order.getId().toString(),
                         "merchantId", merchantId.toString(),
                         "orderStatus", order.getOrderStatus().name(),
                         "amountUnits", order.getAmount().getAmountUnits(),
@@ -100,7 +102,7 @@ public class OrderServiceImpl implements OrderService {
                 .orElseThrow(() -> new ResourceNotFoundException("Order", orderId));
 
         // already paid or already canceled orders cannot be marked canceled.
-        if(order.getOrderStatus() == OrderStatus.CANCELLED || order.getOrderStatus() == OrderStatus.PAID)
+        if (order.getOrderStatus() == OrderStatus.CANCELLED || order.getOrderStatus() == OrderStatus.PAID)
             throw new BusinessRuleViolationException("ORDER_CANNOT_CANCEL", "cannot cancel the order in status: " + order.getOrderStatus().name());
 
         order.setOrderStatus(OrderStatus.CANCELLED);
@@ -108,14 +110,14 @@ public class OrderServiceImpl implements OrderService {
 
         //outbox event for order canceled
         outboxEventPublisher.publish(EventAggregateType.ORDER, order.getId(), "ORDER_CANCELLED",
-                Map.of( "orderId", order.getId().toString(),
+                Map.of("orderId", order.getId().toString(),
                         "merchantId", merchantId.toString(),
                         "orderStatus", order.getOrderStatus().name(),
                         "amountUnits", order.getAmount().getAmountUnits(),
                         "amountCurrency", order.getAmount().getCurrency()
                 ));
 
-        return  orderMapper.toResponse(order);
+        return orderMapper.toResponse(order);
     }
 
     @Override

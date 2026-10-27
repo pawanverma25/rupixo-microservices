@@ -1,4 +1,4 @@
-package dev.pawan.rupixo.payment_service.processor.dto;
+package dev.pawan.rupixo.common_lib.dto;
 
 import dev.pawan.rupixo.common_lib.entity.Money;
 import dev.pawan.rupixo.common_lib.enums.PaymentMethod;

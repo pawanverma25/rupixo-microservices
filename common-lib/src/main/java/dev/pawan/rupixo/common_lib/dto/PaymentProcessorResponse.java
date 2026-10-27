@@ -1,4 +1,4 @@
-package dev.pawan.rupixo.payment_service.processor.dto;
+package dev.pawan.rupixo.common_lib.dto;
 
 public sealed interface PaymentProcessorResponse
         permits PaymentProcessorResponse.Pending, PaymentProcessorResponse.Failure, PaymentProcessorResponse.Success{

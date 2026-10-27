@@ -1,12 +1,14 @@
 package dev.pawan.rupixo.payment_service.gateway.adapter;
 
 
+import dev.pawan.rupixo.common_lib.dto.PaymentProcessorResponse;
+import dev.pawan.rupixo.common_lib.dto.VaultChargeRequest;
 import dev.pawan.rupixo.common_lib.enums.PaymentMethod;
 import dev.pawan.rupixo.common_lib.util.RandomizerUtil;
+import dev.pawan.rupixo.payment_service.client.VaultServiceClient;
 import dev.pawan.rupixo.payment_service.gateway.PaymentAdapter;
 import dev.pawan.rupixo.payment_service.gateway.dto.PaymentRequest;
 import dev.pawan.rupixo.payment_service.gateway.dto.PaymentResult;
-import dev.pawan.rupixo.payment_service.processor.dto.PaymentProcessorResponse;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
@@ -18,7 +20,7 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class CardPaymentAdapter implements PaymentAdapter {
 
-    private final VaultService vaultService;
+    private final VaultServiceClient vaultServiceClient;
 
     @Override
     public PaymentMethod getPaymentMethod() {
@@ -29,11 +31,13 @@ public class CardPaymentAdapter implements PaymentAdapter {
     public PaymentResult initiate(PaymentRequest paymentRequest) {
         String token = (String) paymentRequest.methodDetails().get("token");
 
-        PaymentProcessorResponse paymentProcessorResponse = vaultService.charge(
-                paymentRequest.paymentId(),
-                token,
-                paymentRequest.amount(),
-                paymentRequest.methodDetails()
+        PaymentProcessorResponse paymentProcessorResponse = vaultServiceClient.charge(
+                new VaultChargeRequest(
+                    paymentRequest.paymentId(),
+                    token,
+                    paymentRequest.amount(),
+                    paymentRequest.methodDetails()
+                )
         );
         return switch (paymentProcessorResponse) {
             case PaymentProcessorResponse.Failure failure ->

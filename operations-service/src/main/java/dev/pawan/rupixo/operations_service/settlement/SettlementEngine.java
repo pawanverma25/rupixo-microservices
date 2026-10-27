@@ -1,5 +1,6 @@
 package dev.pawan.rupixo.operations_service.settlement;
 
+import dev.pawan.rupixo.operations_service.client.MerchantServiceClient;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -19,7 +20,7 @@ import java.util.concurrent.Future;
 @RequiredArgsConstructor
 public class SettlementEngine {
 
-    private final MerchantLookupApi merchantLookupApi;
+    private final MerchantServiceClient merchantServiceClient;
     private final SettlementTransactionExecutor settlementTransactionExecutor;
 
     @Scheduled(cron = "0 0 23 * * ?")
@@ -29,7 +30,7 @@ public class SettlementEngine {
     }
 
     private void run() {
-        List<UUID> activeMerchants = merchantLookupApi.getActiveMerchantIds();
+        List<UUID> activeMerchants = merchantServiceClient.listActiveMerchantIds();
 
         log.info("Found {} active merchants for settlement", activeMerchants.size());
         try (ExecutorService executorService = Executors.newVirtualThreadPerTaskExecutor()) {

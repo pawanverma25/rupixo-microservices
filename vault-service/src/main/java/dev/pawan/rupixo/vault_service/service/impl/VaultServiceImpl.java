@@ -1,16 +1,19 @@
 package dev.pawan.rupixo.vault_service.service.impl;
 
 
+import dev.pawan.rupixo.common_lib.dto.PaymentProcessorRequest;
 import dev.pawan.rupixo.common_lib.entity.Money;
 import dev.pawan.rupixo.common_lib.enums.CardBrand;
 import dev.pawan.rupixo.common_lib.enums.PaymentMethod;
 import dev.pawan.rupixo.common_lib.exception.ResourceNotFoundException;
+import dev.pawan.rupixo.common_lib.dto.PaymentProcessorResponse;
 import dev.pawan.rupixo.common_lib.util.RandomizerUtil;
 import dev.pawan.rupixo.vault_service.config.VaultEncryptionConfig;
 import dev.pawan.rupixo.vault_service.dto.request.TokenizeRequest;
 import dev.pawan.rupixo.vault_service.dto.response.TokenizeResponse;
 import dev.pawan.rupixo.vault_service.entity.CardToken;
 import dev.pawan.rupixo.vault_service.entity.VaultCard;
+import dev.pawan.rupixo.vault_service.processor.CardPaymentProcessor;
 import dev.pawan.rupixo.vault_service.repository.CardTokenRepository;
 import dev.pawan.rupixo.vault_service.repository.VaultCardRepository;
 import dev.pawan.rupixo.vault_service.service.VaultService;
@@ -34,7 +37,7 @@ public class VaultServiceImpl implements VaultService {
     private final VaultCardRepository vaultCardRepository;
     private final CardTokenRepository cardTokenRepository;
     private final BytesEncryptor dekEncryptor;
-    private final PaymentProcessorRouter paymentProcessorRouter;
+    private final CardPaymentProcessor paymentProcessor;
 
     @Override
     @Transactional
@@ -100,8 +103,7 @@ public class VaultServiceImpl implements VaultService {
                     expiry,
                     methodDetails
             );
-
-            PaymentProcessorResponse response = paymentProcessorRouter.charge(paymentProcessorRequest);
+            PaymentProcessorResponse response = paymentProcessor.charge(paymentProcessorRequest);
 
             log.info("Vault charge registered, token={}******", token.substring(0,4));
             return response;

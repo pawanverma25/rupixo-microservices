@@ -1,11 +1,10 @@
-package dev.pawan.rupixo.payment_service.processor.processor;
+package dev.pawan.rupixo.vault_service.processor;
 
 
+import dev.pawan.rupixo.common_lib.dto.PaymentProcessorRequest;
 import dev.pawan.rupixo.common_lib.enums.PaymentMethod;
 import dev.pawan.rupixo.common_lib.util.RandomizerUtil;
-import dev.pawan.rupixo.payment_service.processor.PaymentProcessor;
-import dev.pawan.rupixo.payment_service.processor.dto.PaymentProcessorRequest;
-import dev.pawan.rupixo.payment_service.processor.dto.PaymentProcessorResponse;
+import dev.pawan.rupixo.common_lib.dto.PaymentProcessorResponse;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
@@ -13,17 +12,15 @@ import org.springframework.stereotype.Component;
 @Component
 @Slf4j
 @RequiredArgsConstructor
-public class CardPaymentProcessor implements PaymentProcessor {
+public class CardPaymentProcessor {
 
     private static final String PAN_CARD_DECLINED = "4000000000003";
     private static final String PAN_CARD_EXPIRED = "4000000000002";
 
-    @Override
     public PaymentMethod getPaymentMethod() {
         return PaymentMethod.CARD;
     }
 
-    @Override
     public PaymentProcessorResponse charge(PaymentProcessorRequest request) {
         if(request instanceof PaymentProcessorRequest.Card cardRequest){
             String pan = cardRequest.pan();
