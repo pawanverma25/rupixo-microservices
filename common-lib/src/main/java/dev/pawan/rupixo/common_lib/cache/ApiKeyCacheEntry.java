@@ -1,4 +1,4 @@
-package dev.pawan.rupixo.merchant_service.cache;
+package dev.pawan.rupixo.common_lib.cache;
 
 import dev.pawan.rupixo.common_lib.enums.Environment;
 

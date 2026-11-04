@@ -2,7 +2,7 @@ package dev.pawan.rupixo.merchant_service.service.impl;
 
 import dev.pawan.rupixo.common_lib.exception.ResourceNotFoundException;
 import dev.pawan.rupixo.common_lib.util.RandomizerUtil;
-import dev.pawan.rupixo.merchant_service.cache.ApiKeyCache;
+import dev.pawan.rupixo.common_lib.cache.ApiKeyCache;
 import dev.pawan.rupixo.merchant_service.dto.request.CreateApiKeyRequest;
 import dev.pawan.rupixo.merchant_service.dto.response.ApiKeyCreateResponse;
 import dev.pawan.rupixo.merchant_service.dto.response.ApiKeyResponse;

@@ -2,6 +2,7 @@ package dev.pawan.rupixo.merchant_service.service.impl;
 
 import dev.pawan.rupixo.common_lib.enums.MerchantStatus;
 import dev.pawan.rupixo.common_lib.enums.UserRole;
+import dev.pawan.rupixo.common_lib.exception.BusinessRuleViolationException;
 import dev.pawan.rupixo.common_lib.exception.DuplicateResourceException;
 import dev.pawan.rupixo.merchant_service.dto.request.LoginRequest;
 import dev.pawan.rupixo.merchant_service.dto.request.MerchantSignupRequest;
@@ -17,8 +18,6 @@ import dev.pawan.rupixo.merchant_service.service.AuthService;
 import jakarta.transaction.Transactional;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.security.authentication.AuthenticationManager;
-import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 
@@ -31,7 +30,6 @@ public class AuthServiceImpl implements AuthService {
     private final MerchantRepository merchantRepository;
     private final MerchantMapper merchantMapper;
     private final PasswordEncoder passwordEncoder;
-    private final AuthenticationManager authenticationManager;
     private final JwtUtil jwtUtil;
 
     @Override
@@ -60,15 +58,13 @@ public class AuthServiceImpl implements AuthService {
 
     @Override
     public LoginResponse login(LoginRequest request) {
-        authenticationManager.authenticate(
-                new UsernamePasswordAuthenticationToken(
-                        request.email(),
-                        request.password()
-                )
-        );
-
         AppUser appUser = appUserRepository.findByEmail(request.email())
-                .orElseThrow(() -> new RuntimeException("User not found with email: " + request.email()));
+                .orElseThrow(() -> new BusinessRuleViolationException("USER_NOT_FOUND", "User not found with email: " + request.email()));
+
+        if(!passwordEncoder.matches(request.password(), appUser.getPasswordHash())) {
+            throw new BusinessRuleViolationException("INVALID_CREDENTIALS", "Invalid password for email: " + request.email());
+        }
+
         String accessToken = jwtUtil.generateAccessToken(appUser.getEmail(), appUser.getMerchant().getId(), appUser.getRole().name());
 
         return new LoginResponse(accessToken, null);

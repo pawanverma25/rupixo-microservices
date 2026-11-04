@@ -83,8 +83,7 @@ public class SettlementTransactionExecutor {
 
             settlementPaymentRepository.saveAll(settlementPayments);
 
-            List<UUID> paymentIds = unsettledPayments.stream().map(PaymentSettlementView::paymentId).toList();
-            paymentServiceClient.markSettled(paymentIds);
+
 
             SettlementBankDetails settlementBankDetails = merchantServiceClient.getSettlementBankDetails(merchantId);
 
@@ -124,6 +123,12 @@ public class SettlementTransactionExecutor {
             settlement.setStatus(SettlementStatus.PROCESSED);
             settlement.setProcessedAt(LocalDateTime.now());
             settlementRepository.save(settlement);
+
+            List<UUID> paymentIds = settlementPaymentRepository.findBySettlement(settlement).stream()
+                    .map(SettlementPayment::getId)
+                    .map(SettlementPaymentId::getPaymentId).toList();
+            paymentServiceClient.markSettled(paymentIds);
+
             log.info("Settlement processed successfully, settlementId: {}", settlement.getId());
             outboxEventPublisher.publish(EventAggregateType.SETTLEMENT, settlementId,
                     "SETTLEMENT_PROCESSED", Map.of(

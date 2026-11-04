@@ -7,15 +7,8 @@
         <sourceOutputDir name="target/generated-sources/annotations" />
         <sourceTestOutputDir name="target/generated-test-sources/test-annotations" />
         <outputRelativeToContentRoot value="true" />
-      </profile>
-      <profile name="Annotation profile for common-lib" enabled="true">
-        <sourceOutputDir name="target/generated-sources/annotations" />
-        <sourceTestOutputDir name="target/generated-test-sources/test-annotations" />
-        <outputRelativeToContentRoot value="true" />
-        <processorPath useClasspath="false">
-          <entry name="$MAVEN_REPOSITORY$/org/projectlombok/lombok/1.18.48/lombok-1.18.48.jar" />
-        </processorPath>
-        <module name="common-lib" />
+        <module name="eureka-service" />
+        <module name="config-service" />
       </profile>
       <profile name="Annotation profile for vault-service" enabled="true">
         <sourceOutputDir name="target/generated-sources/annotations" />
@@ -27,7 +20,7 @@
         </processorPath>
         <module name="vault-service" />
       </profile>
-      <profile name="Annotation profile for operations-service" enabled="true">
+      <profile name="Annotation profile for merchant-service" enabled="true">
         <sourceOutputDir name="target/generated-sources/annotations" />
         <sourceTestOutputDir name="target/generated-test-sources/test-annotations" />
         <outputRelativeToContentRoot value="true" />
@@ -36,14 +29,27 @@
           <entry name="$MAVEN_REPOSITORY$/org/mapstruct/mapstruct-processor/1.6.3/mapstruct-processor-1.6.3.jar" />
         </processorPath>
         <module name="merchant-service" />
-        <module name="operations-service" />
         <module name="payment-service" />
+        <module name="operations-service" />
+      </profile>
+      <profile name="Annotation profile for api-gateway-service" enabled="true">
+        <sourceOutputDir name="target/generated-sources/annotations" />
+        <sourceTestOutputDir name="target/generated-test-sources/test-annotations" />
+        <outputRelativeToContentRoot value="true" />
+        <processorPath useClasspath="false">
+          <entry name="$MAVEN_REPOSITORY$/org/projectlombok/lombok/1.18.48/lombok-1.18.48.jar" />
+        </processorPath>
+        <module name="api-gateway-service" />
+        <module name="common-lib" />
       </profile>
     </annotationProcessing>
   </component>
   <component name="JavacSettings">
     <option name="ADDITIONAL_OPTIONS_OVERRIDE">
+      <module name="api-gateway-service" options="-parameters" />
       <module name="common-lib" options="-parameters" />
+      <module name="config-service" options="-parameters" />
+      <module name="eureka-service" options="-parameters" />
       <module name="merchant-service" options="-parameters" />
       <module name="operations-service" options="-parameters" />
       <module name="payment-service" options="-parameters" />

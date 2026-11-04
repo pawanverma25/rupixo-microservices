@@ -1,0 +1,15 @@
+spring:
+  application:
+    name: config-service
+  cloud:
+    config:
+      server:
+        git:
+          uri: https://github.com/pawanverma25/rupixo-config
+          username: pawanverma25
+          password: ${GITHUB_TOKEN}
+          default-label: main
+
+server:
+  port: 8888
+

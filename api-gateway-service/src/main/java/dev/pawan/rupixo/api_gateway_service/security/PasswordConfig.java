@@ -1,4 +1,4 @@
-package dev.pawan.rupixo.merchant_service.security;
+package dev.pawan.rupixo.api_gateway_service.security;
 
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;

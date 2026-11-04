@@ -1,4 +1,4 @@
-package dev.pawan.rupixo.merchant_service.cache;
+package dev.pawan.rupixo.common_lib.cache;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
