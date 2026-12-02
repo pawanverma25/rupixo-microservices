@@ -1,7 +1,8 @@
-package dev.pawan.rupixo.api_gateway_service.security;
+package dev.pawan.rupixo.api_gateway_service.security.handler;
 
 
 import dev.pawan.rupixo.api_gateway_service.client.ApiKeyLookupClient;
+import dev.pawan.rupixo.api_gateway_service.security.GatewayAuthenticationException;
 import dev.pawan.rupixo.common_lib.cache.ApiKeyCache;
 import dev.pawan.rupixo.common_lib.cache.ApiKeyCacheEntry;
 import dev.pawan.rupixo.common_lib.exception.RateLimitExceededException;

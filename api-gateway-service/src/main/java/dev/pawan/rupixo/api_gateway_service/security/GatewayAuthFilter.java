@@ -1,5 +1,7 @@
 package dev.pawan.rupixo.api_gateway_service.security;
 
+import dev.pawan.rupixo.api_gateway_service.security.handler.ApiKeyAuthHandler;
+import dev.pawan.rupixo.api_gateway_service.security.handler.JwtAuthHandler;
 import dev.pawan.rupixo.common_lib.exception.RateLimitExceededException;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;

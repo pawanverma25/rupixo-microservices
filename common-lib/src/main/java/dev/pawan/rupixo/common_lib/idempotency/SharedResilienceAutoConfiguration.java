@@ -1,5 +1,7 @@
 package dev.pawan.rupixo.common_lib.idempotency;
 
+import dev.pawan.rupixo.common_lib.cache.ApiKeyCache;
+import dev.pawan.rupixo.common_lib.cache.RedisApiKeyCache;
 import dev.pawan.rupixo.common_lib.context.MerchantContext;
 import dev.pawan.rupixo.common_lib.ratelimit.FixedWindowRateLimiter;
 import dev.pawan.rupixo.common_lib.ratelimit.RateLimiter;
@@ -14,6 +16,7 @@ import org.springframework.core.Ordered;
 import org.springframework.data.redis.connection.RedisConnectionFactory;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.web.servlet.HandlerExceptionResolver;
+import tools.jackson.databind.ObjectMapper;
 
 @AutoConfiguration
 public class SharedResilienceAutoConfiguration {
@@ -21,6 +24,11 @@ public class SharedResilienceAutoConfiguration {
     @Bean
     public StringRedisTemplate getStringRedisTemplate(RedisConnectionFactory redisConnectionFactory) {
         return new StringRedisTemplate(redisConnectionFactory);
+    }
+
+    @Bean
+    public ApiKeyCache apiKeyCache(StringRedisTemplate stringRedisTemplate, ObjectMapper objectMapper) {
+        return new RedisApiKeyCache(stringRedisTemplate, objectMapper);
     }
 
     @Bean

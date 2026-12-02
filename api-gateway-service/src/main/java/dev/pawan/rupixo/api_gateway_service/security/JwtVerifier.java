@@ -28,7 +28,7 @@ public class JwtVerifier {
     }
 
     public String extractMerchantId(Claims claims) {
-        return claims.get("merchant_id", String.class);
+        return claims.get("merchantId", String.class);
     }
 
     public String extractRole(Claims claims) {

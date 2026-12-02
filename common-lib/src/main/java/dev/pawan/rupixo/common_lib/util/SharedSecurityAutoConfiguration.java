@@ -7,7 +7,9 @@ import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.ScopedProxyMode;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.encrypt.BytesEncryptor;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.web.context.annotation.RequestScope;
 
 @AutoConfiguration
@@ -24,9 +26,20 @@ public class SharedSecurityAutoConfiguration {
     }
 
     @Bean
+    @ConditionalOnProperty(name = "webhook.secret-encryption-key")
+    public BytesEncryptor webhookSecretEncryptor( @Value("${webhook.secret-encryption-key}") String secretKey){
+        return  new AesEncryptionConfig().masterKeyEncryptor(secretKey);
+    }
+
+    @Bean
     @RequestScope(proxyMode = ScopedProxyMode.TARGET_CLASS)
     public MerchantContext merchantContext() {
         return new MerchantContext();
+    }
+
+    @Bean
+    public PasswordEncoder passwordEncoder() {
+        return new BCryptPasswordEncoder(12);
     }
 
 }

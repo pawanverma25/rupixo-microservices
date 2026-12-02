@@ -1,5 +1,7 @@
-package dev.pawan.rupixo.api_gateway_service.security;
+package dev.pawan.rupixo.api_gateway_service.security.handler;
 
+import dev.pawan.rupixo.api_gateway_service.security.GatewayAuthenticationException;
+import dev.pawan.rupixo.api_gateway_service.security.JwtVerifier;
 import io.jsonwebtoken.Claims;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
@@ -20,9 +22,10 @@ public class JwtAuthHandler {
             throw new GatewayAuthenticationException("Invalid or expired token");
         }
 
-        return Map.of(
+        var a = Map.of(
                 "X-Merchant-Id", jwtVerifier.extractMerchantId(claims),
                 "X-User-Role", jwtVerifier.extractRole(claims)
         );
+        return a;
     }
 }
