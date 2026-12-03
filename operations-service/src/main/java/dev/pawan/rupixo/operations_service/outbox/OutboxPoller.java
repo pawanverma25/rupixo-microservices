@@ -7,6 +7,7 @@ import dev.pawan.rupixo.operations_service.entity.OutboxEvent;
 import dev.pawan.rupixo.operations_service.repository.OutboxEventRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
@@ -27,6 +28,7 @@ public class OutboxPoller {
 
     //TODO: schedule this method to run periodically using @Scheduled annotation
     @Scheduled(fixedDelayString = "${app.kafka.outbox.poll-interval-ms:5000}")
+    @SchedulerLock(name = "operations-outbox-poller", lockAtMostFor = "1m", lockAtLeastFor = "1s")
     public void poll(){
         List<OutboxEvent> events = outboxEventRepository.findByStatusOrderByCreatedAtAsc(OutboxStatus.PENDING);
 

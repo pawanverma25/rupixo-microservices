@@ -17,6 +17,7 @@ import dev.pawan.rupixo.payment_service.mapper.PaymentMapper;
 import dev.pawan.rupixo.payment_service.outbox.OutboxEventPublisher;
 import dev.pawan.rupixo.payment_service.repository.OrderRepository;
 import dev.pawan.rupixo.payment_service.repository.PaymentRepository;
+import dev.pawan.rupixo.payment_service.saga.PaymentAuthorizationRecoder;
 import dev.pawan.rupixo.payment_service.service.PaymentService;
 import dev.pawan.rupixo.payment_service.statemachine.PaymentTransitionLogService;
 import lombok.RequiredArgsConstructor;
@@ -38,74 +39,27 @@ public class PaymentServiceImpl implements PaymentService {
     private final PaymentGatewayAdapterRouter paymentAdapterRouter;
     private final PaymentMapper paymentMapper;
     private final PaymentTransitionLogService paymentTransitionLogService;
+    private final PaymentAuthorizationRecoder paymentAuthorizationRecoder;
 
     private final OutboxEventPublisher outboxEventPublisher;
 
     @Override
-    @Transactional
     public PaymentResponse initiate(UUID merchantId, PaymentInitRequest paymentInitRequest) {
-//        OrderRecord order = orderRepository.findByIdAndMerchantId(paymentInitRequest.orderId(), merchantId)
-//                .orElseThrow(() -> new ResourceNotFoundException("Order", paymentInitRequest.orderId()));
 
-        OrderRecord order = orderRepository.findByIdAndMerchantIdForUpdate(paymentInitRequest.orderId(), merchantId)
-                .orElseThrow(() -> new ResourceNotFoundException("Order", paymentInitRequest.orderId()));
-
-        if (order.getOrderStatus() == OrderStatus.PAID || order.getOrderStatus() == OrderStatus.CANCELLED) {
-            throw new BusinessRuleViolationException("ORDER_NOT_PAYABLE", "Order cannot accept payment in status: " + order.getOrderStatus());
-        }
-
-        //attempts set
-        order.setOrderStatus(OrderStatus.ATTEMPTED);
-        order.setAttempts(order.getAttempts() + 1);
-        order = orderRepository.save(order);
-
-        Payment payment = Payment.builder()
-                .order(order)
-                .amount(order.getAmount())
-                .status(PaymentStatus.CREATED)
-                .merchantId(merchantId)
-                .idempotencyKey(UUID.randomUUID().toString())
-                .method(paymentInitRequest.paymentMethod())
-                .methodDetails(paymentInitRequest.methodDetails())
-                .build();
-        payment = paymentRepository.save(payment);
+        //saga orchestration
+        Payment payment = paymentAuthorizationRecoder.recordPayment(merchantId, paymentInitRequest);
 
         PaymentRequest paymentRequest = paymentMapper.toPaymentRequest(payment);
 
-        paymentTransitionLogService.apply(payment, PaymentEvent.AUTHORIZE_ATTEMPT);
-        PaymentResult result = paymentAdapterRouter.initiate(paymentRequest);
 
-        switch (result) {
-            case PaymentResult.Failed failed -> {
-                paymentTransitionLogService.apply(payment, PaymentEvent.AUTHORIZE_FAIL);
-                payment.setErrorCode(failed.errorCode());
-                payment.setErrorDescription(failed.errorDescription());
-            }
-            case PaymentResult.Pending pending -> {
-                payment.setProcessorReference(pending.paymentRegistrationRef());
-            }
-            case PaymentResult.Success success -> {
-                paymentTransitionLogService.apply(payment, PaymentEvent.AUTHORIZE_SUCCESS);
-                payment.setBankReference(success.bankReference());
-            }
+        PaymentResult result = null;
+        try {
+            result = paymentAdapterRouter.initiate(paymentRequest);
+            return paymentAuthorizationRecoder.applyGatewayResponse(payment.getId(), result);
+        } catch (Exception e) {
+            return paymentAuthorizationRecoder.compensateForPaymentFailure(payment.getId(), "PAYMENT_GATEWAY_ROUTER_UNREACHABLE", e.getMessage());
+
         }
-
-        payment = paymentRepository.save(payment);
-        order = orderRepository.save(order);
-
-        //end Kafka event for initiation
-        outboxEventPublisher.publish(EventAggregateType.PAYMENT, payment.getId(), "PAYMENT_INITIATED",
-                Map.of(
-                        "orderId", order.getId().toString(),
-                        "paymentId", payment.getId().toString(),
-                        "merchantId", merchantId.toString(),
-                        "paymentStatus", payment.getStatus().name(),
-                        "amountUnits", payment.getAmount().getAmountUnits(),
-                        "amountCurrency", payment.getAmount().getCurrency(),
-                        "paymentMethod", payment.getMethod().name()
-                ));
-
-        return paymentMapper.toResponse(payment);
     }
 
     @Override
