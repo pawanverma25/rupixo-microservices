@@ -4,7 +4,6 @@ import dev.pawan.rupixo.common_lib.enums.EventAggregateType;
 import dev.pawan.rupixo.common_lib.enums.OrderStatus;
 import dev.pawan.rupixo.common_lib.enums.PaymentEvent;
 import dev.pawan.rupixo.common_lib.enums.PaymentStatus;
-import dev.pawan.rupixo.common_lib.exception.BusinessRuleViolationException;
 import dev.pawan.rupixo.common_lib.exception.ResourceNotFoundException;
 import dev.pawan.rupixo.payment_service.dto.request.PaymentInitRequest;
 import dev.pawan.rupixo.payment_service.dto.response.PaymentResponse;
@@ -27,6 +26,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 
 @Service
@@ -44,10 +44,19 @@ public class PaymentServiceImpl implements PaymentService {
     private final OutboxEventPublisher outboxEventPublisher;
 
     @Override
-    public PaymentResponse initiate(UUID merchantId, PaymentInitRequest paymentInitRequest) {
+    public PaymentResponse initiate(UUID merchantId, PaymentInitRequest paymentInitRequest, String idempotencyKey) {
 
         //saga orchestration
-        Payment payment = paymentAuthorizationRecoder.recordPayment(merchantId, paymentInitRequest);
+        if(idempotencyKey != null) {
+            // Check if a payment with the same idempotency key already exists
+            Optional<Payment> existingPayment = paymentAuthorizationRecoder.findExistingPaymentWithItempotencyKey(merchantId, idempotencyKey);
+            if (existingPayment.isPresent()) {
+                log.info("Payment with idempotency key {} already exists, returning existing payment", existingPayment.get().getId());
+                return paymentMapper.toResponse(existingPayment.get());
+            }
+        }
+
+        Payment payment = paymentAuthorizationRecoder.recordPayment(merchantId, paymentInitRequest, idempotencyKey);
 
         PaymentRequest paymentRequest = paymentMapper.toPaymentRequest(payment);
 

@@ -19,7 +19,8 @@ import java.util.UUID;
 @Table(name = "payment",
 indexes = {
         @Index(name="idx_payment_order_id", columnList="order_id"),
-        @Index(name="idx_payment_merchant_id", columnList="merchant_id")
+        @Index(name="idx_payment_merchant_id", columnList="merchant_id"),
+        @Index(name="idx_payment_idempotency_key", columnList="idempotency_key")
 })
 @NoArgsConstructor
 @AllArgsConstructor

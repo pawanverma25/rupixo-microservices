@@ -24,9 +24,10 @@ public class PaymentController {
     private final MerchantContext merchantContext;
 
     @PostMapping
-    public ResponseEntity<PaymentResponse> create(@RequestBody @Valid PaymentInitRequest paymentInitRequest){
+    public ResponseEntity<PaymentResponse> create(@RequestBody @Valid PaymentInitRequest paymentInitRequest,
+                                                  @RequestHeader("X-Idempotency-Key") String idempotencyKey) {
         return ResponseEntity.status(HttpStatus.CREATED).body(
-                paymentService.initiate(merchantContext.getMerchantId(), paymentInitRequest));
+                paymentService.initiate(merchantContext.getMerchantId(), paymentInitRequest, idempotencyKey));
     }
 
     @PostMapping("/{paymentId}/capture")

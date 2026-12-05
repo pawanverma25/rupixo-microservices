@@ -23,6 +23,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 
 @Component
@@ -37,7 +38,7 @@ public class PaymentAuthorizationRecoder {
     private final PaymentMapper paymentMapper;
 
     @Transactional
-    public Payment recordPayment(UUID merchantId, PaymentInitRequest paymentInitRequest) {
+    public Payment recordPayment(UUID merchantId, PaymentInitRequest paymentInitRequest, String idempotencyKey) {
         OrderRecord order = orderRepository.findByIdAndMerchantIdForUpdate(paymentInitRequest.orderId(), merchantId)
                 .orElseThrow(() -> new ResourceNotFoundException("Order", paymentInitRequest.orderId()));
 
@@ -55,7 +56,7 @@ public class PaymentAuthorizationRecoder {
                 .amount(order.getAmount())
                 .status(PaymentStatus.CREATED)
                 .merchantId(merchantId)
-                .idempotencyKey(UUID.randomUUID().toString())
+                .idempotencyKey(idempotencyKey)
                 .method(paymentInitRequest.paymentMethod())
                 .methodDetails(paymentInitRequest.methodDetails())
                 .build();
@@ -111,5 +112,10 @@ public class PaymentAuthorizationRecoder {
                         "amountCurrency", payment.getAmount().getCurrency(),
                         "paymentMethod", payment.getMethod().name()
                 ));
+    }
+
+    @Transactional(readOnly = true)
+    public Optional<Payment> findExistingPaymentWithItempotencyKey(UUID merchantId, String idempotencyKey) {
+        return paymentRepository.findByMerchantIdAndIdempotencyKey(merchantId, idempotencyKey);
     }
 }
