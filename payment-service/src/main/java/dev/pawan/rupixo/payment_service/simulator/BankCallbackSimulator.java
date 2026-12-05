@@ -10,6 +10,7 @@ import dev.pawan.rupixo.payment_service.repository.PaymentRepository;
 import dev.pawan.rupixo.payment_service.service.PaymentService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
@@ -27,6 +28,7 @@ public class BankCallbackSimulator {
 
     //TODO: schedule this method on prod
     @Scheduled(fixedDelayString = "${payment.simulator.poll-interval-ms:5000}")
+    @SchedulerLock(name = "payment-bank-callback-simulator", lockAtMostFor = "1m", lockAtLeastFor = "1s")
     public void processCallBacks(){
         LocalDateTime globalWindow = LocalDateTime.now().minusSeconds(1);
         List<Payment> candidates = paymentRepository

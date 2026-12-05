@@ -5,6 +5,7 @@ import dev.pawan.rupixo.operations_service.entity.WebhookEvent;
 import dev.pawan.rupixo.operations_service.repository.WebhookEventRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
@@ -30,6 +31,7 @@ public class WebhookDeliveryScheduler {
 
 
     @Scheduled(fixedDelayString = "${app.webhook.delivery.poll-interval-ms:1000}")
+    @SchedulerLock(name = "webhook-delivery-scheduler", lockAtMostFor = "1m", lockAtLeastFor = "1s")
     public void pollAndDeliver() {
         Set<UUID> dues = webhookRetryQueue.pollDue(batchSize);
         if(dues.isEmpty()){
@@ -44,6 +46,7 @@ public class WebhookDeliveryScheduler {
         }
     }
 
+    @SchedulerLock(name = "webhook-reconcile-scheduler", lockAtMostFor = "10m", lockAtLeastFor = "1s")
     @Scheduled(fixedDelayString = "${app.webhook.delivery.reconcile-interval-ms:60000}")
     public void reconcileFromDB(){
         LocalDateTime now = LocalDateTime.now();

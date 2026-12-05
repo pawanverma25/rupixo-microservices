@@ -7,8 +7,6 @@ import dev.pawan.rupixo.common_lib.entity.Money;
 import dev.pawan.rupixo.common_lib.enums.EventAggregateType;
 import dev.pawan.rupixo.common_lib.enums.SettlementStatus;
 import dev.pawan.rupixo.common_lib.exception.ResourceNotFoundException;
-import dev.pawan.rupixo.operations_service.client.MerchantServiceClient;
-import dev.pawan.rupixo.operations_service.client.PaymentServiceClient;
 import dev.pawan.rupixo.operations_service.entity.Settlement;
 import dev.pawan.rupixo.operations_service.entity.SettlementPayment;
 import dev.pawan.rupixo.operations_service.entity.SettlementPaymentId;
@@ -34,15 +32,14 @@ public class SettlementTransactionExecutor {
     private final SettlementPaymentRepository settlementPaymentRepository;
     private final BankTransferProcessor bankTransferProcessor;
     private final OutboxEventPublisher outboxEventPublisher;
-    private final PaymentServiceClient paymentServiceClient;
-    private final MerchantServiceClient merchantServiceClient;
+    private  final SettlementIntegrationGateway settlementIntegrationGateway;
 
     private static final Double FEE = 0.02; // 2% fee
     private static final Double GST = 0.18; // 18% tax
 
     @Transactional
     public void processForMerchant(UUID merchantId, LocalDateTime settlementDate) {
-        List<PaymentSettlementView> unsettledPayments = paymentServiceClient.findUnsettledCaptured(merchantId);
+        List<PaymentSettlementView> unsettledPayments = settlementIntegrationGateway.findUnsettledCaptured(merchantId);
 
         if (unsettledPayments.isEmpty()) {
             log.info("No unsettled payments found for merchant {} on date {}", merchantId, settlementDate);
@@ -85,7 +82,7 @@ public class SettlementTransactionExecutor {
 
 
 
-            SettlementBankDetails settlementBankDetails = merchantServiceClient.getSettlementBankDetails(merchantId);
+            SettlementBankDetails settlementBankDetails = settlementIntegrationGateway.getSettlementBankDetails(merchantId);
 
             BankTransferResult bankTransferResult = bankTransferProcessor.initiate(
                     settlement.getId(),
@@ -127,7 +124,7 @@ public class SettlementTransactionExecutor {
             List<UUID> paymentIds = settlementPaymentRepository.findBySettlement(settlement).stream()
                     .map(SettlementPayment::getId)
                     .map(SettlementPaymentId::getPaymentId).toList();
-            paymentServiceClient.markSettled(paymentIds);
+            settlementIntegrationGateway.markSettled(paymentIds);
 
             log.info("Settlement processed successfully, settlementId: {}", settlement.getId());
             outboxEventPublisher.publish(EventAggregateType.SETTLEMENT, settlementId,

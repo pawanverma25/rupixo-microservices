@@ -28,6 +28,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.TimeUnit;
 
 @Service
 @Slf4j
@@ -103,7 +104,8 @@ public class VaultServiceImpl implements VaultService {
                     expiry,
                     methodDetails
             );
-            PaymentProcessorResponse response = paymentProcessor.charge(paymentProcessorRequest);
+            PaymentProcessorResponse response = paymentProcessor.charge(paymentProcessorRequest)
+                    .get(5, TimeUnit.SECONDS);
 
             log.info("Vault charge registered, token={}******", token.substring(0,4));
             return response;

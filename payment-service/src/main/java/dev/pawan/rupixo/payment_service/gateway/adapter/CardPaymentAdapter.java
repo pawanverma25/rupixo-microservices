@@ -9,6 +9,8 @@ import dev.pawan.rupixo.payment_service.client.VaultServiceClient;
 import dev.pawan.rupixo.payment_service.gateway.PaymentAdapter;
 import dev.pawan.rupixo.payment_service.gateway.dto.PaymentRequest;
 import dev.pawan.rupixo.payment_service.gateway.dto.PaymentResult;
+import io.github.resilience4j.circuitbreaker.annotation.CircuitBreaker;
+import io.github.resilience4j.retry.annotation.Retry;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
@@ -28,6 +30,8 @@ public class CardPaymentAdapter implements PaymentAdapter {
     }
 
     @Override
+    @CircuitBreaker(name = "vault-service")
+    @Retry(name = "vault-service")
     public PaymentResult initiate(PaymentRequest paymentRequest) {
         String token = (String) paymentRequest.methodDetails().get("token");
 
