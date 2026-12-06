@@ -1,0 +1,18 @@
+target/
+*/target/
+.mvn/wrapper/maven-wrapper.jar
+*/.mvn/wrapper/maven-wrapper.jar
+
+# Environment & secrets
+.env
+.env.*
+!.env.example
+
+# IDEs & OS
+.idea/
+*.iml
+*.iws
+*.ipr
+.vscode/
+.DS_Store
+Thumbs.db

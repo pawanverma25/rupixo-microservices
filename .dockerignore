@@ -1,0 +1,16 @@
+.git
+.gitignore
+.idea
+*.iml
+*.iws
+*.ipr
+.vscode
+.env
+.env.*
+!.env.example
+*/target
+target
+observablity
+services.docker-compose.yaml
+docker-compose*.yml
+*.md

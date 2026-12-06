@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <groupId>dev.pawan.rupixo</groupId>
+    <artifactId>rupixo-microservices</artifactId>
+    <version>1.0.0</version>
+    <packaging>pom</packaging>
+
+    <name>rupixo-microservices</name>
+    <description>Root aggregator for Rupixo microservices</description>
+
+    <modules>
+        <module>common-lib</module>
+        <module>eureka-service</module>
+        <module>config-service</module>
+        <module>api-gateway-service</module>
+        <module>merchant-service</module>
+        <module>operations-service</module>
+        <module>payment-service</module>
+        <module>vault-service</module>
+    </modules>
+</project>
