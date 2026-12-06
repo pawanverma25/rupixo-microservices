@@ -1,6 +1,8 @@
 package dev.pawan.rupixo.operations_service.webhook;
 
 import dev.pawan.rupixo.common_lib.enums.WebhookEventStatus;
+import dev.pawan.rupixo.common_lib.exception.BusinessRuleViolationException;
+import dev.pawan.rupixo.common_lib.util.WebhookUrlValidator;
 import dev.pawan.rupixo.operations_service.entity.WebhookEvent;
 import dev.pawan.rupixo.operations_service.repository.WebhookEventRepository;
 import lombok.RequiredArgsConstructor;
@@ -27,6 +29,7 @@ public class WebhookDeliveryExecutor {
     private  final WebhookRetryQueue webhookRetryQueue;
     private final RestClient restClient;
     private final DlqEventRecorder dlqEventRecorder;
+    private final WebhookUrlValidator webhookUrlValidator;
 
     @Value("${app.webhook.delivery.client.signature-header:X-Rupixo-Signature}")
     private String REST_CLIENT_SIGNATURE_HEADER;
@@ -55,6 +58,7 @@ public class WebhookDeliveryExecutor {
         event.setLastAttemptAt(LocalDateTime.now());
 
         try {
+            webhookUrlValidator.validate(event.getTargetUrl());
 
             var response = restClient.post()
                     .uri(event.getTargetUrl())
@@ -78,6 +82,10 @@ public class WebhookDeliveryExecutor {
 
             handleAttemptFailed(event, "HTTP " + response.getStatusCode());
 
+        } catch (BusinessRuleViolationException e) {
+            log.warn("Blocked disallowed webhook target for event ID {}: {}", webhookEventId, e.getMessage());
+            event.setLastResponseBody(e.getMessage());
+            dlqEventRecorder.recordWebhookEventAfterExhaustion(event, e.getMessage());
         } catch (RestClientException e) {
             log.error("Failed to deliver webhook event with ID {}", webhookEventId, e);
             handleAttemptFailed(event, e.getMessage());

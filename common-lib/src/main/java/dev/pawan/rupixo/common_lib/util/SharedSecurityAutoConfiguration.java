@@ -4,6 +4,7 @@ import dev.pawan.rupixo.common_lib.config.AesEncryptionConfig;
 import dev.pawan.rupixo.common_lib.context.MerchantContext;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.ScopedProxyMode;
@@ -40,6 +41,14 @@ public class SharedSecurityAutoConfiguration {
     @Bean
     public PasswordEncoder passwordEncoder() {
         return new BCryptPasswordEncoder(12);
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    public WebhookUrlValidator webhookUrlValidator(
+            @Value("${app.webhook.require-https:false}") boolean requireHttps,
+            @Value("${app.webhook.allow-private-targets:true}") boolean allowPrivateTargets) {
+        return new WebhookUrlValidator(requireHttps, allowPrivateTargets);
     }
 
 }

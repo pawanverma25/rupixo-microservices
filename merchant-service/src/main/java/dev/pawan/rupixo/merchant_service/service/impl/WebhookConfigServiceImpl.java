@@ -2,6 +2,7 @@ package dev.pawan.rupixo.merchant_service.service.impl;
 
 import dev.pawan.rupixo.common_lib.exception.ResourceNotFoundException;
 import dev.pawan.rupixo.common_lib.util.RandomizerUtil;
+import dev.pawan.rupixo.common_lib.util.WebhookUrlValidator;
 import dev.pawan.rupixo.merchant_service.dto.request.UpdateWebhookConfigRequest;
 import dev.pawan.rupixo.merchant_service.dto.response.WebhookConfigResponse;
 import dev.pawan.rupixo.merchant_service.entity.Merchant;
@@ -29,9 +30,11 @@ public class WebhookConfigServiceImpl implements WebhookConfigService {
     private final WebhookConfigRepository webhookConfigRepository;
     private final MerchantRepository merchantRepository;
     private final WebhookConfigMapper webhookConfigMapper;
+    private final WebhookUrlValidator webhookUrlValidator;
 
     @Override
     public WebhookConfigResponse create(UUID merchantId, UpdateWebhookConfigRequest request) {
+        webhookUrlValidator.validate(request.targetUrl());
         Merchant merchant = merchantRepository.findById(merchantId)
                 .orElseThrow(() -> new ResourceNotFoundException("Merchant", merchantId));
 
@@ -67,6 +70,7 @@ public class WebhookConfigServiceImpl implements WebhookConfigService {
     @Override
     @Transactional
     public WebhookConfigResponse update(UUID merchantId, UUID configId, UpdateWebhookConfigRequest request) {
+        webhookUrlValidator.validate(request.targetUrl());
         MerchantWebhookConfig config = requireOwnedConfig(merchantId, configId);
         config.setTargetUrl(request.targetUrl());
         config.setEventTypes(request.eventTypes());

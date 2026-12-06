@@ -42,7 +42,7 @@ public class GatewayAuthFilter extends OncePerRequestFilter {
         log.info("Incoming request: {}", request.getRequestURI());
 
         if (publicRouteMatcher.isPublic(request.getRequestURI())) {
-            filterChain.doFilter(request, response);
+            filterChain.doFilter(new HeaderAugmentingRequestWrapper(request), response);
             return;
         }
 
