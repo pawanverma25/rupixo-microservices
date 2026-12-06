@@ -1,6 +1,6 @@
 package dev.pawan.rupixo.payment_service.service.impl;
 
-import dev.pawan.rupixo.common_lib.dto.FIndOrCreateCustomerRequest;
+import dev.pawan.rupixo.common_lib.dto.FindOrCreateCustomerRequest;
 import dev.pawan.rupixo.common_lib.enums.EventAggregateType;
 import dev.pawan.rupixo.common_lib.enums.OrderStatus;
 import dev.pawan.rupixo.common_lib.exception.BusinessRuleViolationException;
@@ -24,9 +24,9 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -44,52 +44,31 @@ public class OrderServiceImpl implements OrderService {
 
     private final CustomerServiceClient customerServiceClient;
     private final OutboxEventPublisher outboxEventPublisher;
+    private final OrderPersistenceService orderPersistenceService;
 
     @Value("${payment_service.order.defaulr-order-expiry-minutes: 30}")
     private Integer defaultOrderExpiryMinutes;
 
     @Override
-    @Transactional
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     @CircuitBreaker(name = "merchant-service")
     @Retry(name = "merchant-service")
-    public OrderResponse create(UUID merchantId, CreateOrderRequest orderRequest) {
-        if (orderRequest.receipt() != null && orderRepository.existsByMerchantIdAndReceipt(merchantId, orderRequest.receipt())) {
-            throw new DuplicateResourceException("ORDER_RECEIPT_DUPLICATE", "Order with receipt already exists: " + orderRequest.receipt());
+    public OrderResponse create(UUID merchantId, CreateOrderRequest request) {
+        if (request.receipt() != null && orderRepository.existsByMerchantIdAndReceipt(merchantId, request.receipt())) {
+            throw new DuplicateResourceException("ORDER_RECEIPT_DUPLICATE", "Order with receipt already exists: " + request.receipt());
         }
 
         UUID customerId = null;
-        if (orderRequest.customerDetails() != null) {
-            customerId = customerServiceClient.findOrCreate(new FIndOrCreateCustomerRequest(
-                    merchantId,
-                    orderRequest.customerDetails().name(),
-                    orderRequest.customerDetails().email(),
-                    orderRequest.customerDetails().phone())
+        if (request.customerDetails() != null) {
+            customerId = customerServiceClient.findOrCreate(
+                    new FindOrCreateCustomerRequest(merchantId,
+                            request.customerDetails().email(),
+                            request.customerDetails().name(),
+                            request.customerDetails().phone())
             );
         }
 
-        OrderRecord order = OrderRecord.builder()
-                .receipt(orderRequest.receipt())
-                .amount(orderRequest.amount())
-                .notes(orderRequest.notes())
-                .merchantId(merchantId)
-                .customerId(customerId)
-                .orderStatus(OrderStatus.CREATED)
-                .expiresAt(orderRequest.expiresAt() != null ? orderRequest.expiresAt() :
-                        LocalDateTime.now().plusMinutes(defaultOrderExpiryMinutes))
-                .build();
-
-        order = orderRepository.save(order);
-
-        //publish webhook order event here
-        outboxEventPublisher.publish(EventAggregateType.ORDER, order.getId(), "ORDER_CREATED",
-                Map.of("orderId", order.getId().toString(),
-                        "merchantId", merchantId.toString(),
-                        "orderStatus", order.getOrderStatus().name(),
-                        "amountUnits", order.getAmount().getAmountUnits(),
-                        "amountCurrency", order.getAmount().getCurrency()
-                ));
-
-        return orderMapper.toResponse(order);
+        return orderPersistenceService.persist(merchantId, request, customerId, defaultOrderExpiryMinutes);
     }
 
     @Override

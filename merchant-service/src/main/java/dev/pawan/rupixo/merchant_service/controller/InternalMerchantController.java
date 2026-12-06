@@ -1,6 +1,6 @@
 package dev.pawan.rupixo.merchant_service.controller;
 
-import dev.pawan.rupixo.common_lib.dto.FIndOrCreateCustomerRequest;
+import dev.pawan.rupixo.common_lib.dto.FindOrCreateCustomerRequest;
 import dev.pawan.rupixo.common_lib.dto.SettlementBankDetails;
 import dev.pawan.rupixo.common_lib.dto.WebhookTarget;
 import dev.pawan.rupixo.merchant_service.api.MerchantLookupApi;
@@ -37,7 +37,7 @@ public class InternalMerchantController {
     }
 
     @PostMapping("/find-or-create")
-    UUID findOrCreate(@RequestBody FIndOrCreateCustomerRequest request) {
+    UUID findOrCreate(@RequestBody FindOrCreateCustomerRequest request) {
         return customerService.findOrCreateCustomer(
                 request.merchantId(),
                 request.name(),

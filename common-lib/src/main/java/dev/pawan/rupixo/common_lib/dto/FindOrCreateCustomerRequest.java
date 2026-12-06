@@ -2,7 +2,7 @@ package dev.pawan.rupixo.common_lib.dto;
 
 import java.util.UUID;
 
-public record FIndOrCreateCustomerRequest(
+public record FindOrCreateCustomerRequest(
         UUID merchantId,
         String name,
         String email,
