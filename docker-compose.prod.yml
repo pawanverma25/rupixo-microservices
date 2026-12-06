@@ -4,6 +4,24 @@ x-logging: &default-logging
     max-size: "10m"
     max-file: "3"
 
+x-common-client-env: &common-client-env
+  SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-prod}
+  CONFIG_SERVER_URL: http://config-service:8888
+  SPRING_CLOUD_CONFIG_FAIL_FAST: "true"
+  SPRING_CLOUD_CONFIG_RETRY_MAX_ATTEMPTS: "10"
+  SPRING_CLOUD_CONFIG_RETRY_INITIAL_INTERVAL: "2000"
+  SPRING_CLOUD_CONFIG_RETRY_MAX_INTERVAL: "10000"
+  SPRING_CLOUD_CONFIG_RETRY_MULTIPLIER: "1.5"
+  EUREKA_URI: http://eureka-service:8761/eureka/
+  EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://eureka-service:8761/eureka/
+  EUREKA_INSTANCE_PREFER_IP_ADDRESS: "true"
+  REDIS_HOST: redis
+  REDIS_PORT: "6379"
+  REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD is required}
+  ZIPKIN_ENDPOINT: ${ZIPKIN_ENDPOINT:-http://zipkin:9411/api/v2/spans}
+  SERVER_SHUTDOWN: graceful
+  SPRING_LIFECYCLE_TIMEOUT_PER_SHUTDOWN_PHASE: 30s
+
 services:
   postgres:
     image: postgres:18-alpine
@@ -14,6 +32,8 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
     volumes:
       - postgres-data:/var/lib/postgresql
+      - ./postgres-init/init-databases.sql:/docker-entrypoint-initdb.d/init-databases.sql:ro
+    shm_size: 256m
     restart: unless-stopped
     mem_limit: 1024m
     logging: *default-logging
@@ -30,7 +50,16 @@ services:
     container_name: rupixo-redis
     environment:
       REDISCLI_AUTH: ${REDIS_PASSWORD:?REDIS_PASSWORD is required}
-    command: ["redis-server", "--appendonly", "yes", "--requirepass", "${REDIS_PASSWORD:?REDIS_PASSWORD is required}"]
+    command:
+      - "redis-server"
+      - "--appendonly"
+      - "yes"
+      - "--maxmemory"
+      - "192mb"
+      - "--maxmemory-policy"
+      - "volatile-lru"
+      - "--requirepass"
+      - "${REDIS_PASSWORD:?REDIS_PASSWORD is required}"
     volumes:
       - redis-data:/data
     restart: unless-stopped
@@ -45,7 +74,7 @@ services:
       retries: 5
 
   kafka:
-    image: confluentinc/confluent-local:7.5.0
+    image: confluentinc/confluent-local:7.8.0
     container_name: rupixo-kafka
     environment:
       KAFKA_NODE_ID: 1
@@ -73,7 +102,7 @@ services:
       test: ["CMD-SHELL", "kafka-broker-api-versions --bootstrap-server localhost:9092 >/dev/null 2>&1 || exit 1"]
       interval: 15s
       timeout: 10s
-      start_period: 30s
+      start_period: 60s
       retries: 5
 
   config-service:
@@ -84,10 +113,12 @@ services:
     environment:
       GITHUB_TOKEN: ${GITHUB_TOKEN:?GITHUB_TOKEN is required}
       SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-prod}
-      EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://eureka-service:8761/eureka/
-      EUREKA_INSTANCE_PREFER_IP_ADDRESS: "true"
-      JAVA_TOOL_OPTIONS: "-XX:+UseContainerSupport -Xms128m -Xmx384m"
+      EUREKA_CLIENT_ENABLED: "false"
+      SERVER_SHUTDOWN: graceful
+      SPRING_LIFECYCLE_TIMEOUT_PER_SHUTDOWN_PHASE: 30s
+      JAVA_TOOL_OPTIONS: "-XX:+UseContainerSupport -Xms64m -Xmx256m -XX:MaxMetaspaceSize=160m -XX:+ExitOnOutOfMemoryError"
     restart: unless-stopped
+    stop_grace_period: 35s
     mem_limit: 512m
     logging: *default-logging
     networks:
@@ -102,8 +133,11 @@ services:
       - "127.0.0.1:8761:8761"
     environment:
       SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-prod}
-      JAVA_TOOL_OPTIONS: "-XX:+UseContainerSupport -Xms128m -Xmx384m"
+      SERVER_SHUTDOWN: graceful
+      SPRING_LIFECYCLE_TIMEOUT_PER_SHUTDOWN_PHASE: 30s
+      JAVA_TOOL_OPTIONS: "-XX:+UseContainerSupport -Xms64m -Xmx256m -XX:MaxMetaspaceSize=160m -XX:+ExitOnOutOfMemoryError"
     restart: unless-stopped
+    stop_grace_period: 35s
     mem_limit: 512m
     logging: *default-logging
     networks:
@@ -126,14 +160,19 @@ services:
       kafka:
         condition: service_healthy
     environment:
-      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-prod}
-      SPRING_CONFIG_IMPORT: configserver:http://config-service:8888
-      EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://eureka-service:8761/eureka/
-      EUREKA_INSTANCE_PREFER_IP_ADDRESS: "true"
+      <<: *common-client-env
+      EUREKA_INSTANCE_HOSTNAME: merchant-service
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_USER: ${POSTGRES_USER:-rupixo}
+      DB_PASS: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+      MERCHANT_DB_NAME: ${MERCHANT_DB_NAME:-merchant_db}
+      KAFKA_BROKERS: kafka:9092
       JWT_SECRET_KEY: ${JWT_SECRET_KEY:?JWT_SECRET_KEY is required}
       WEBHOOK_SECRET_ENCRYPTION_KEY: ${WEBHOOK_SECRET_ENCRYPTION_KEY:?WEBHOOK_SECRET_ENCRYPTION_KEY is required}
-      JAVA_TOOL_OPTIONS: "-XX:+UseContainerSupport -Xms128m -Xmx512m"
+      JAVA_TOOL_OPTIONS: "-XX:+UseContainerSupport -Xms128m -Xmx448m -XX:MaxMetaspaceSize=192m -XX:+ExitOnOutOfMemoryError"
     restart: unless-stopped
+    stop_grace_period: 35s
     mem_limit: 768m
     logging: *default-logging
     networks:
@@ -156,13 +195,19 @@ services:
       kafka:
         condition: service_healthy
     environment:
-      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-prod}
-      SPRING_CONFIG_IMPORT: configserver:http://config-service:8888
-      EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://eureka-service:8761/eureka/
-      EUREKA_INSTANCE_PREFER_IP_ADDRESS: "true"
+      <<: *common-client-env
+      EUREKA_INSTANCE_HOSTNAME: operations-service
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_USER: ${POSTGRES_USER:-rupixo}
+      DB_PASS: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+      OPERATIONS_DB_NAME: ${OPERATIONS_DB_NAME:-operations_db}
+      KAFKA_BROKERS: kafka:9092
+      PAYMENT_SERVICE_URI: http://payment-service:9030
       WEBHOOK_SECRET_ENCRYPTION_KEY: ${WEBHOOK_SECRET_ENCRYPTION_KEY:?WEBHOOK_SECRET_ENCRYPTION_KEY is required}
-      JAVA_TOOL_OPTIONS: "-XX:+UseContainerSupport -Xms128m -Xmx512m"
+      JAVA_TOOL_OPTIONS: "-XX:+UseContainerSupport -Xms128m -Xmx448m -XX:MaxMetaspaceSize=192m -XX:+ExitOnOutOfMemoryError"
     restart: unless-stopped
+    stop_grace_period: 35s
     mem_limit: 768m
     logging: *default-logging
     networks:
@@ -185,13 +230,18 @@ services:
       kafka:
         condition: service_healthy
     environment:
-      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-prod}
-      SPRING_CONFIG_IMPORT: configserver:http://config-service:8888
-      EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://eureka-service:8761/eureka/
-      EUREKA_INSTANCE_PREFER_IP_ADDRESS: "true"
+      <<: *common-client-env
+      EUREKA_INSTANCE_HOSTNAME: payment-service
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_USER: ${POSTGRES_USER:-rupixo}
+      DB_PASS: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+      PAYMENT_DB_NAME: ${PAYMENT_DB_NAME:-payment_db}
+      KAFKA_BROKERS: kafka:9092
       JWT_SECRET_KEY: ${JWT_SECRET_KEY:?JWT_SECRET_KEY is required}
-      JAVA_TOOL_OPTIONS: "-XX:+UseContainerSupport -Xms128m -Xmx512m"
+      JAVA_TOOL_OPTIONS: "-XX:+UseContainerSupport -Xms128m -Xmx448m -XX:MaxMetaspaceSize=192m -XX:+ExitOnOutOfMemoryError"
     restart: unless-stopped
+    stop_grace_period: 35s
     mem_limit: 768m
     logging: *default-logging
     networks:
@@ -212,13 +262,17 @@ services:
       redis:
         condition: service_healthy
     environment:
-      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-prod}
-      SPRING_CONFIG_IMPORT: configserver:http://config-service:8888
-      EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://eureka-service:8761/eureka/
-      EUREKA_INSTANCE_PREFER_IP_ADDRESS: "true"
+      <<: *common-client-env
+      EUREKA_INSTANCE_HOSTNAME: vault-service
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_USER: ${POSTGRES_USER:-rupixo}
+      DB_PASS: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+      VAULT_DB_NAME: ${VAULT_DB_NAME:-vault_db}
       VAULT_MASTER_KEY: ${VAULT_MASTER_KEY:?VAULT_MASTER_KEY is required}
-      JAVA_TOOL_OPTIONS: "-XX:+UseContainerSupport -Xms128m -Xmx512m"
+      JAVA_TOOL_OPTIONS: "-XX:+UseContainerSupport -Xms128m -Xmx448m -XX:MaxMetaspaceSize=192m -XX:+ExitOnOutOfMemoryError"
     restart: unless-stopped
+    stop_grace_period: 35s
     mem_limit: 768m
     logging: *default-logging
     networks:
@@ -239,13 +293,12 @@ services:
       redis:
         condition: service_healthy
     environment:
-      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-prod}
-      SPRING_CONFIG_IMPORT: configserver:http://config-service:8888
-      EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://eureka-service:8761/eureka/
-      EUREKA_INSTANCE_PREFER_IP_ADDRESS: "true"
+      <<: *common-client-env
+      EUREKA_INSTANCE_HOSTNAME: api-gateway-service
       JWT_SECRET_KEY: ${JWT_SECRET_KEY:?JWT_SECRET_KEY is required}
-      JAVA_TOOL_OPTIONS: "-XX:+UseContainerSupport -Xms128m -Xmx384m"
+      JAVA_TOOL_OPTIONS: "-XX:+UseContainerSupport -Xms64m -Xmx256m -XX:MaxMetaspaceSize=160m -XX:+ExitOnOutOfMemoryError"
     restart: unless-stopped
+    stop_grace_period: 35s
     mem_limit: 512m
     logging: *default-logging
     networks:
@@ -270,7 +323,7 @@ services:
     ports:
       - "127.0.0.1:9090:9090"
     volumes:
-      - ./observablity/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./observablity/prometheus.prod.yml:/etc/prometheus/prometheus.yml:ro
       - prometheus-data:/prometheus
     command:
       - --config.file=/etc/prometheus/prometheus.yml

@@ -1,0 +1,28 @@
+global:
+  scrape_interval: 15s
+
+scrape_configs:
+  - job_name: api-gateway-service
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ["api-gateway-service:8080"]
+
+  - job_name: merchant-service
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ["merchant-service:9010"]
+
+  - job_name: operations-service
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ["operations-service:9020"]
+
+  - job_name: payment-service
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ["payment-service:9030"]
+
+  - job_name: vault-service
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ["vault-service:9040"]

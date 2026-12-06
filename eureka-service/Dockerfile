@@ -35,7 +35,7 @@ RUN chown appuser:appgroup /app/app.jar
 USER appuser
 EXPOSE 8761
 
-ENV JAVA_TOOL_OPTIONS="-XX:+UseContainerSupport -XX:MaxRAMPercentage=75.0"
+ENV JAVA_TOOL_OPTIONS="-XX:+UseContainerSupport -XX:MaxRAMPercentage=60.0 -XX:+ExitOnOutOfMemoryError"
 
 HEALTHCHECK --interval=15s --timeout=5s --start-period=45s --retries=5 \
     CMD curl -fsS http://localhost:8761/actuator/health || exit 1

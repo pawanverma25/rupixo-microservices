@@ -45,7 +45,8 @@ Use this workflow to build, validate, and run the containerized `rupixo-microser
 
 ## 4. Oracle Cloud Free Tier (Ampere A1) Checks
 
-- Use `VM.Standard.A1.Flex` (`linux/arm64`)—all configured images (`eclipse-temurin:25-jdk/jre`, `postgres:18-alpine`, `redis:7-alpine`, `confluentinc/confluent-local:7.5.0`) support `linux/arm64`.
+- Use `VM.Standard.A1.Flex` (`linux/arm64`)—all configured images (`eclipse-temurin:25-jdk/jre`, `postgres:18-alpine`, `redis:7-alpine`, `confluentinc/confluent-local:7.8.0`) support `linux/arm64`.
+- Consider adding a 4 GB swapfile on the OCI host (`fallocate -l 4G /swapfile && chmod 600 /swapfile && mkswap /swapfile && swapon /swapfile`) as a safety net against burst memory spikes.
 - Confirm container health and memory ceilings:
   ```bash
   docker compose -f docker-compose.prod.yml ps
