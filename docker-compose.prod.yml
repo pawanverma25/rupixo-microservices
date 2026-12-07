@@ -23,24 +23,86 @@ x-common-client-env: &common-client-env
   SPRING_LIFECYCLE_TIMEOUT_PER_SHUTDOWN_PHASE: 30s
 
 services:
-  postgres:
+  postgres-merchant:
     image: postgres:18-alpine
-    container_name: rupixo-postgres
+    container_name: rupixo-postgres-merchant
     environment:
-      POSTGRES_DB: ${POSTGRES_DB:-rupixo-db}
+      POSTGRES_DB: ${MERCHANT_DB_NAME:-merchant_db}
       POSTGRES_USER: ${POSTGRES_USER:-rupixo}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
     volumes:
-      - postgres-data:/var/lib/postgresql
-      - ./postgres-init/init-databases.sql:/docker-entrypoint-initdb.d/init-databases.sql:ro
-    shm_size: 256m
+      - postgres-merchant-data:/var/lib/postgresql
+    shm_size: 128m
     restart: unless-stopped
-    mem_limit: 1024m
+    mem_limit: 256m
     logging: *default-logging
     networks:
       - rupixo-net
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-rupixo} -d ${POSTGRES_DB:-rupixo-db}"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-rupixo} -d ${MERCHANT_DB_NAME:-merchant_db}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  postgres-operations:
+    image: postgres:18-alpine
+    container_name: rupixo-postgres-operations
+    environment:
+      POSTGRES_DB: ${OPERATIONS_DB_NAME:-operations_db}
+      POSTGRES_USER: ${POSTGRES_USER:-rupixo}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+    volumes:
+      - postgres-operations-data:/var/lib/postgresql
+    shm_size: 128m
+    restart: unless-stopped
+    mem_limit: 256m
+    logging: *default-logging
+    networks:
+      - rupixo-net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-rupixo} -d ${OPERATIONS_DB_NAME:-operations_db}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  postgres-payment:
+    image: postgres:18-alpine
+    container_name: rupixo-postgres-payment
+    environment:
+      POSTGRES_DB: ${PAYMENT_DB_NAME:-payment_db}
+      POSTGRES_USER: ${POSTGRES_USER:-rupixo}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+    volumes:
+      - postgres-payment-data:/var/lib/postgresql
+    shm_size: 128m
+    restart: unless-stopped
+    mem_limit: 256m
+    logging: *default-logging
+    networks:
+      - rupixo-net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-rupixo} -d ${PAYMENT_DB_NAME:-payment_db}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  postgres-vault:
+    image: postgres:18-alpine
+    container_name: rupixo-postgres-vault
+    environment:
+      POSTGRES_DB: ${VAULT_DB_NAME:-vault_db}
+      POSTGRES_USER: ${POSTGRES_USER:-rupixo}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+    volumes:
+      - postgres-vault-data:/var/lib/postgresql
+    shm_size: 128m
+    restart: unless-stopped
+    mem_limit: 256m
+    logging: *default-logging
+    networks:
+      - rupixo-net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-rupixo} -d ${VAULT_DB_NAME:-vault_db}"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -153,7 +215,7 @@ services:
         condition: service_healthy
       eureka-service:
         condition: service_healthy
-      postgres:
+      postgres-merchant:
         condition: service_healthy
       redis:
         condition: service_healthy
@@ -162,7 +224,7 @@ services:
     environment:
       <<: *common-client-env
       EUREKA_INSTANCE_HOSTNAME: merchant-service
-      DB_HOST: postgres
+      DB_HOST: postgres-merchant
       DB_PORT: "5432"
       DB_USER: ${POSTGRES_USER:-rupixo}
       DB_PASS: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
@@ -188,7 +250,7 @@ services:
         condition: service_healthy
       eureka-service:
         condition: service_healthy
-      postgres:
+      postgres-operations:
         condition: service_healthy
       redis:
         condition: service_healthy
@@ -197,7 +259,7 @@ services:
     environment:
       <<: *common-client-env
       EUREKA_INSTANCE_HOSTNAME: operations-service
-      DB_HOST: postgres
+      DB_HOST: postgres-operations
       DB_PORT: "5432"
       DB_USER: ${POSTGRES_USER:-rupixo}
       DB_PASS: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
@@ -223,7 +285,7 @@ services:
         condition: service_healthy
       eureka-service:
         condition: service_healthy
-      postgres:
+      postgres-payment:
         condition: service_healthy
       redis:
         condition: service_healthy
@@ -232,7 +294,7 @@ services:
     environment:
       <<: *common-client-env
       EUREKA_INSTANCE_HOSTNAME: payment-service
-      DB_HOST: postgres
+      DB_HOST: postgres-payment
       DB_PORT: "5432"
       DB_USER: ${POSTGRES_USER:-rupixo}
       DB_PASS: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
@@ -257,14 +319,14 @@ services:
         condition: service_healthy
       eureka-service:
         condition: service_healthy
-      postgres:
+      postgres-vault:
         condition: service_healthy
       redis:
         condition: service_healthy
     environment:
       <<: *common-client-env
       EUREKA_INSTANCE_HOSTNAME: vault-service
-      DB_HOST: postgres
+      DB_HOST: postgres-vault
       DB_PORT: "5432"
       DB_USER: ${POSTGRES_USER:-rupixo}
       DB_PASS: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
@@ -359,7 +421,10 @@ networks:
     driver: bridge
 
 volumes:
-  postgres-data:
+  postgres-merchant-data:
+  postgres-operations-data:
+  postgres-payment-data:
+  postgres-vault-data:
   redis-data:
   kafka-data:
   prometheus-data:

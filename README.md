@@ -137,6 +137,12 @@ rupixo-microservices/
 ```bash
 docker compose -f services.docker-compose.yaml up -d
 ```
+This starts a dedicated PostgreSQL 18 container per service alongside Redis and Confluent Kafka:
+- `postgres-merchant` (`localhost:5432`, `merchant_db`)
+- `postgres-operations` (`localhost:5433`, `operations_db`)
+- `postgres-payment` (`localhost:5434`, `payment_db`)
+- `postgres-vault` (`localhost:5435`, `vault_db`)
+
 Optionally start local observability (Zipkin `:9411`, Prometheus `:9090`, Grafana `:3000`):
 ```bash
 docker compose -f observablity/docker-compose.yml up -d

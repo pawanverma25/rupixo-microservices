@@ -1,19 +1,72 @@
 services:
-  postgres:
+  postgres-merchant:
     image: postgres:18-alpine
-    container_name: postgres-db-rupixo-dev
+    container_name: postgres-merchant-rupixo-dev
     environment:
-      POSTGRES_DB: rupixo-db
-      POSTGRES_USER: hellboundhero
-      POSTGRES_PASSWORD: password
+      POSTGRES_DB: ${MERCHANT_DB_NAME:-merchant_db}
+      POSTGRES_USER: ${POSTGRES_USER:-hellboundhero}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-password}
     ports:
       - "5432:5432"
     volumes:
-      - postgres-data:/var/lib/postgresql
-      - ./postgres-init/init-databases.sql:/docker-entrypoint-initdb.d/init-databases.sql:ro
+      - postgres-merchant-data:/var/lib/postgresql
     restart: unless-stopped
     healthcheck:
-      test: [ "CMD-SHELL", "pg_isready -U hellboundhero -d rupixo-db" ]
+      test: [ "CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-hellboundhero} -d ${MERCHANT_DB_NAME:-merchant_db}" ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  postgres-operations:
+    image: postgres:18-alpine
+    container_name: postgres-operations-rupixo-dev
+    environment:
+      POSTGRES_DB: ${OPERATIONS_DB_NAME:-operations_db}
+      POSTGRES_USER: ${POSTGRES_USER:-hellboundhero}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-password}
+    ports:
+      - "5433:5432"
+    volumes:
+      - postgres-operations-data:/var/lib/postgresql
+    restart: unless-stopped
+    healthcheck:
+      test: [ "CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-hellboundhero} -d ${OPERATIONS_DB_NAME:-operations_db}" ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  postgres-payment:
+    image: postgres:18-alpine
+    container_name: postgres-payment-rupixo-dev
+    environment:
+      POSTGRES_DB: ${PAYMENT_DB_NAME:-payment_db}
+      POSTGRES_USER: ${POSTGRES_USER:-hellboundhero}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-password}
+    ports:
+      - "5434:5432"
+    volumes:
+      - postgres-payment-data:/var/lib/postgresql
+    restart: unless-stopped
+    healthcheck:
+      test: [ "CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-hellboundhero} -d ${PAYMENT_DB_NAME:-payment_db}" ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  postgres-vault:
+    image: postgres:18-alpine
+    container_name: postgres-vault-rupixo-dev
+    environment:
+      POSTGRES_DB: ${VAULT_DB_NAME:-vault_db}
+      POSTGRES_USER: ${POSTGRES_USER:-hellboundhero}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-password}
+    ports:
+      - "5435:5432"
+    volumes:
+      - postgres-vault-data:/var/lib/postgresql
+    restart: unless-stopped
+    healthcheck:
+      test: [ "CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-hellboundhero} -d ${VAULT_DB_NAME:-vault_db}" ]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -80,6 +133,9 @@ services:
     restart: unless-stopped
 
 volumes:
-  postgres-data:
+  postgres-merchant-data:
+  postgres-operations-data:
+  postgres-payment-data:
+  postgres-vault-data:
   redis-data:
   kafka-data:
