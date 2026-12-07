@@ -14,6 +14,8 @@ public interface RefundService {
 
     List<RefundResponse> listRefundsByPayment(UUID merchantId, UUID paymentId);
 
+    List<RefundResponse> listRefunds(UUID merchantId);
+
     void initiateRefundProcessing(UUID refundId);
 
     void resolveRefund(UUID refundId, boolean isSuccessful, String bankRef, String errorCode, String errorDesc);

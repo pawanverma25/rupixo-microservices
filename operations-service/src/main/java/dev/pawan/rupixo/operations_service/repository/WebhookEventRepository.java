@@ -8,9 +8,14 @@ import org.springframework.stereotype.Repository;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 @Repository
 public interface WebhookEventRepository extends JpaRepository<WebhookEvent, UUID> {
     List<WebhookEvent> findByStatusAndNextRetryAtBefore(WebhookEventStatus webhookEventStatus, LocalDateTime now);
+
+    List<WebhookEvent> findByMerchantIdOrderByCreatedAtDesc(UUID merchantId);
+
+    Optional<WebhookEvent> findByIdAndMerchantId(UUID id, UUID merchantId);
 }

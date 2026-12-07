@@ -21,6 +21,8 @@ public interface RefundRepository extends JpaRepository<Refund, UUID> {
 
     List<Refund> findByPayment_IdAndMerchantId(UUID paymentId, UUID merchantId);
 
+    List<Refund> findByMerchantIdOrderByCreatedAtDesc(UUID merchantId);
+
     List<Refund> findByPayment_Id(UUID paymentId);
 
     List<Refund> findByStatusOrderByCreatedAtAsc(RefundStatus status);

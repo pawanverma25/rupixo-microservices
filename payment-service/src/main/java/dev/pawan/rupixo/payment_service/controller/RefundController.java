@@ -32,6 +32,11 @@ public class RefundController {
                 .body(refundService.createRefund(merchantContext.getMerchantId(), paymentId, request));
     }
 
+    @GetMapping("/refunds")
+    public ResponseEntity<List<RefundResponse>> listRefunds() {
+        return ResponseEntity.ok(refundService.listRefunds(merchantContext.getMerchantId()));
+    }
+
     @GetMapping("/refunds/{refundId}")
     public ResponseEntity<RefundResponse> getRefundById(@PathVariable UUID refundId) {
         return ResponseEntity.ok(refundService.getRefundById(merchantContext.getMerchantId(), refundId));

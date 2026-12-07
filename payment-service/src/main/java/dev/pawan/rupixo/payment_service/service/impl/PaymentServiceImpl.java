@@ -6,7 +6,9 @@ import dev.pawan.rupixo.common_lib.enums.PaymentEvent;
 import dev.pawan.rupixo.common_lib.enums.PaymentStatus;
 import dev.pawan.rupixo.common_lib.exception.ResourceNotFoundException;
 import dev.pawan.rupixo.payment_service.dto.request.PaymentInitRequest;
+import dev.pawan.rupixo.payment_service.dto.response.PaymentDetailResponse;
 import dev.pawan.rupixo.payment_service.dto.response.PaymentResponse;
+import dev.pawan.rupixo.payment_service.dto.response.PaymentTransitionResponse;
 import dev.pawan.rupixo.payment_service.entity.OrderRecord;
 import dev.pawan.rupixo.payment_service.entity.Payment;
 import dev.pawan.rupixo.payment_service.gateway.PaymentGatewayAdapterRouter;
@@ -16,6 +18,7 @@ import dev.pawan.rupixo.payment_service.mapper.PaymentMapper;
 import dev.pawan.rupixo.payment_service.outbox.OutboxEventPublisher;
 import dev.pawan.rupixo.payment_service.repository.OrderRepository;
 import dev.pawan.rupixo.payment_service.repository.PaymentRepository;
+import dev.pawan.rupixo.payment_service.repository.PaymentTransitionLogRepository;
 import dev.pawan.rupixo.payment_service.saga.PaymentAuthorizationRecoder;
 import dev.pawan.rupixo.payment_service.service.PaymentService;
 import dev.pawan.rupixo.payment_service.statemachine.PaymentTransitionLogService;
@@ -25,6 +28,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -40,6 +44,7 @@ public class PaymentServiceImpl implements PaymentService {
     private final PaymentMapper paymentMapper;
     private final PaymentTransitionLogService paymentTransitionLogService;
     private final PaymentAuthorizationRecoder paymentAuthorizationRecoder;
+    private final PaymentTransitionLogRepository paymentTransitionLogRepository;
 
     private final OutboxEventPublisher outboxEventPublisher;
 
@@ -171,6 +176,72 @@ public class PaymentServiceImpl implements PaymentService {
                         "amountCurrency", payment.getAmount().getCurrency(),
                         "paymentMethod", payment.getMethod().name()
                 ));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<PaymentResponse> listPayments(UUID merchantId, PaymentStatus status, UUID orderId) {
+        List<Payment> payments;
+        if (orderId != null) {
+            payments = paymentRepository.findByMerchantIdAndOrder_IdOrderByCreatedAtDesc(merchantId, orderId);
+        } else if (status != null) {
+            payments = paymentRepository.findByMerchantIdAndStatusOrderByCreatedAtDesc(merchantId, status);
+        } else {
+            payments = paymentRepository.findByMerchantIdOrderByCreatedAtDesc(merchantId);
+        }
+        return paymentMapper.toResponseList(payments);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public PaymentDetailResponse getPaymentDetail(UUID merchantId, UUID paymentId) {
+        Payment payment = paymentRepository.findByIdAndMerchantId(paymentId, merchantId)
+                .orElseThrow(() -> new ResourceNotFoundException("Payment", paymentId));
+
+        List<PaymentTransitionResponse> transitions = mapTransitions(paymentId);
+
+        return new PaymentDetailResponse(
+                payment.getId(),
+                payment.getOrder().getId(),
+                payment.getMerchantId(),
+                payment.getAmount(),
+                payment.getStatus(),
+                payment.getMethod(),
+                payment.getMethodDetails(),
+                payment.getBankReference(),
+                payment.getProcessorReference(),
+                payment.getErrorCode(),
+                payment.getErrorDescription(),
+                payment.getAuthorizedAt(),
+                payment.getCapturedAt(),
+                payment.getFailedAt(),
+                payment.getRefundedAt(),
+                payment.getSettledAt(),
+                payment.getCreatedAt(),
+                transitions
+        );
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<PaymentTransitionResponse> getTransitions(UUID merchantId, UUID paymentId) {
+        paymentRepository.findByIdAndMerchantId(paymentId, merchantId)
+                .orElseThrow(() -> new ResourceNotFoundException("Payment", paymentId));
+        return mapTransitions(paymentId);
+    }
+
+    private List<PaymentTransitionResponse> mapTransitions(UUID paymentId) {
+        return paymentTransitionLogRepository.findByPayment_IdOrderByOccurredAtAsc(paymentId)
+                .stream()
+                .map(logEntry -> new PaymentTransitionResponse(
+                        logEntry.getId(),
+                        logEntry.getFromStatus(),
+                        logEntry.getEvent(),
+                        logEntry.getToStatus(),
+                        logEntry.getActor(),
+                        logEntry.getOccurredAt()
+                ))
+                .toList();
     }
 
     //TODO: add timeout feature. sweeper scheduler will mark the order as expired if no callback is received within a certain time frame

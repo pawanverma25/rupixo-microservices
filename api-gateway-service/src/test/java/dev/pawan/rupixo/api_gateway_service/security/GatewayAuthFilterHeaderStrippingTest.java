@@ -90,4 +90,32 @@ class GatewayAuthFilterHeaderStrippingTest {
         assertNull(wrapped.getHeader("X-Key-Id"));
         assertNull(wrapped.getHeader("X-Environment"));
     }
+
+    @Test
+    void checkoutPublicRouteStripsSpoofedIdentityHeaders() throws Exception {
+        MockHttpServletRequest request = new MockHttpServletRequest("GET", "/v1/checkout/" + java.util.UUID.randomUUID());
+        request.addHeader("X-Merchant-Id", "spoofed-merchant");
+        request.addHeader("X-User-Role", "ADMIN");
+
+        AtomicReference<HttpServletRequest> forwarded = new AtomicReference<>();
+        FilterChain chain = (req, res) -> forwarded.set((HttpServletRequest) req);
+
+        filter.doFilter(request, new MockHttpServletResponse(), chain);
+
+        HttpServletRequest wrapped = forwarded.get();
+        assertNull(wrapped.getHeader("X-Merchant-Id"));
+        assertNull(wrapped.getHeader("X-User-Role"));
+    }
+
+    @Test
+    void operationsRouteRequiresAuthAndRejectsUnauthenticated() throws Exception {
+        MockHttpServletRequest request = new MockHttpServletRequest("GET", "/v1/operations/settlements");
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        FilterChain chain = (req, res) -> {
+            throw new AssertionError("Should not reach downstream without auth");
+        };
+
+        filter.doFilter(request, response, chain);
+        assertEquals(401, response.getStatus());
+    }
 }

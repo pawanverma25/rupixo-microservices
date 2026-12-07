@@ -10,6 +10,7 @@ import dev.pawan.rupixo.common_lib.dto.PaymentProcessorResponse;
 import dev.pawan.rupixo.common_lib.util.RandomizerUtil;
 import dev.pawan.rupixo.vault_service.config.VaultEncryptionConfig;
 import dev.pawan.rupixo.vault_service.dto.request.TokenizeRequest;
+import dev.pawan.rupixo.vault_service.dto.response.CardTokenResponse;
 import dev.pawan.rupixo.vault_service.dto.response.TokenizeResponse;
 import dev.pawan.rupixo.vault_service.entity.CardToken;
 import dev.pawan.rupixo.vault_service.entity.VaultCard;
@@ -26,6 +27,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
@@ -76,6 +78,29 @@ public class VaultServiceImpl implements VaultService {
         cardTokenRepository.save(cardToken);
 
         return new TokenizeResponse(token, lastFour, cardBrand, tokenizeRequest.expiryMonth(), tokenizeRequest.expiryYear());
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<CardTokenResponse> listTokens(UUID merchantId) {
+        return cardTokenRepository.findByMerchantAndRevokedAtIsNullOrderByCreatedAtDesc(merchantId)
+                .stream()
+                .map(ct -> {
+                    VaultCard vc = ct.getVaultCard();
+                    return new CardTokenResponse(
+                            ct.getId(),
+                            ct.getToken(),
+                            vc.getLastFour(),
+                            vc.getBin(),
+                            vc.getBrand(),
+                            vc.getExpiryMonth(),
+                            vc.getExpiryYear(),
+                            vc.getCardHolderName(),
+                            ct.getCustomer(),
+                            ct.getCreatedAt()
+                    );
+                })
+                .toList();
     }
 
     @Override

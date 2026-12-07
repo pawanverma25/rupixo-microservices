@@ -8,6 +8,7 @@ import dev.pawan.rupixo.common_lib.exception.DuplicateResourceException;
 import dev.pawan.rupixo.common_lib.exception.ResourceNotFoundException;
 import dev.pawan.rupixo.payment_service.client.CustomerServiceClient;
 import dev.pawan.rupixo.payment_service.dto.request.CreateOrderRequest;
+import dev.pawan.rupixo.payment_service.dto.response.CheckoutSessionResponse;
 import dev.pawan.rupixo.payment_service.dto.response.OrderResponse;
 import dev.pawan.rupixo.payment_service.dto.response.PaymentResponse;
 import dev.pawan.rupixo.payment_service.entity.OrderRecord;
@@ -17,6 +18,7 @@ import dev.pawan.rupixo.payment_service.mapper.PaymentMapper;
 import dev.pawan.rupixo.payment_service.outbox.OutboxEventPublisher;
 import dev.pawan.rupixo.payment_service.repository.OrderRepository;
 import dev.pawan.rupixo.payment_service.repository.PaymentRepository;
+import dev.pawan.rupixo.payment_service.service.CheckoutTokenService;
 import dev.pawan.rupixo.payment_service.service.OrderService;
 import io.github.resilience4j.circuitbreaker.annotation.CircuitBreaker;
 import io.github.resilience4j.retry.annotation.Retry;
@@ -27,6 +29,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -45,6 +48,7 @@ public class OrderServiceImpl implements OrderService {
     private final CustomerServiceClient customerServiceClient;
     private final OutboxEventPublisher outboxEventPublisher;
     private final OrderPersistenceService orderPersistenceService;
+    private final CheckoutTokenService checkoutTokenService;
 
     @Value("${payment_service.order.defaulr-order-expiry-minutes: 30}")
     private Integer defaultOrderExpiryMinutes;
@@ -69,6 +73,14 @@ public class OrderServiceImpl implements OrderService {
         }
 
         return orderPersistenceService.persist(merchantId, request, customerId, defaultOrderExpiryMinutes);
+    }
+
+    @Override
+    public List<OrderResponse> listOrders(UUID merchantId, OrderStatus status) {
+        List<OrderRecord> orders = status != null
+                ? orderRepository.findByMerchantIdAndOrderStatusOrderByCreatedAtDesc(merchantId, status)
+                : orderRepository.findByMerchantIdOrderByCreatedAtDesc(merchantId);
+        return orders.stream().map(orderMapper::toResponse).toList();
     }
 
     @Override
@@ -111,5 +123,28 @@ public class OrderServiceImpl implements OrderService {
         List<Payment> paymentsList = paymentRepository.findByOrder(order);
 
         return paymentMapper.toResponseList(paymentsList);
+    }
+
+    @Override
+    public CheckoutSessionResponse createCheckoutSession(UUID merchantId, UUID orderId) {
+        OrderRecord order = orderRepository.findByIdAndMerchantId(orderId, merchantId)
+                .orElseThrow(() -> new ResourceNotFoundException("Order", orderId));
+
+        if (order.getOrderStatus() == OrderStatus.CANCELLED || order.getOrderStatus() == OrderStatus.PAID) {
+            throw new BusinessRuleViolationException(
+                    "ORDER_NOT_PAYABLE",
+                    "Cannot create checkout session for order in status: " + order.getOrderStatus().name()
+            );
+        }
+        if (order.getExpiresAt() != null && order.getExpiresAt().isBefore(LocalDateTime.now())) {
+            throw new BusinessRuleViolationException(
+                    "ORDER_EXPIRED",
+                    "Cannot create checkout session for expired order."
+            );
+        }
+
+        CheckoutTokenService.IssuedCheckoutToken issued = checkoutTokenService.createToken(order);
+        String checkoutPath = "/checkout/" + order.getId() + "?token=" + issued.token();
+        return new CheckoutSessionResponse(order.getId(), issued.token(), issued.expiresAt(), checkoutPath);
     }
 }

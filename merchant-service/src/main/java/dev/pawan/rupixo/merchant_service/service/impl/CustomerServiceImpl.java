@@ -1,6 +1,7 @@
 package dev.pawan.rupixo.merchant_service.service.impl;
 
 import dev.pawan.rupixo.common_lib.exception.ResourceNotFoundException;
+import dev.pawan.rupixo.merchant_service.dto.response.CustomerResponse;
 import dev.pawan.rupixo.merchant_service.entity.Customer;
 import dev.pawan.rupixo.merchant_service.entity.Merchant;
 import dev.pawan.rupixo.merchant_service.repository.CustomerRepository;
@@ -12,6 +13,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.List;
 import java.util.UUID;
 
 @Service
@@ -45,5 +47,21 @@ public class CustomerServiceImpl implements CustomerService {
         log.info("Created new customer with id: {} and email {}, for merchant: {}", customer.getId(), customer.getEmail(), merchantId);
 
         return customer.getId();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<CustomerResponse> listByMerchant(UUID merchantId) {
+        return customerRepository.findByMerchant_IdAndDeletedAtIsNullOrderByCreatedAtDesc(merchantId)
+                .stream()
+                .map(c -> new CustomerResponse(
+                        c.getId(),
+                        merchantId,
+                        c.getName(),
+                        c.getEmail(),
+                        c.getPhone(),
+                        c.getCreatedAt()
+                ))
+                .toList();
     }
 }

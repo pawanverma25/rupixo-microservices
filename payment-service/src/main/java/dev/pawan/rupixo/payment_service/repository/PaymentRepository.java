@@ -35,4 +35,10 @@ public interface PaymentRepository extends JpaRepository<Payment, UUID> {
     List<Payment> findAllByMerchantIdAndStatus(UUID merchantId, PaymentStatus paymentStatus);
 
     Optional<Payment> findByMerchantIdAndIdempotencyKey(UUID merchantId, String idempotencyKey);
+
+    List<Payment> findByMerchantIdOrderByCreatedAtDesc(UUID merchantId);
+
+    List<Payment> findByMerchantIdAndStatusOrderByCreatedAtDesc(UUID merchantId, PaymentStatus status);
+
+    List<Payment> findByMerchantIdAndOrder_IdOrderByCreatedAtDesc(UUID merchantId, UUID orderId);
 }

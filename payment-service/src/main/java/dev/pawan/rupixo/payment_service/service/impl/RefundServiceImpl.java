@@ -135,6 +135,13 @@ public class RefundServiceImpl implements RefundService {
     }
 
     @Override
+    @Transactional(readOnly = true)
+    public List<RefundResponse> listRefunds(UUID merchantId) {
+        List<Refund> refunds = refundRepository.findByMerchantIdOrderByCreatedAtDesc(merchantId);
+        return refundMapper.toResponseList(refunds);
+    }
+
+    @Override
     @Transactional
     public void initiateRefundProcessing(UUID refundId) {
         Refund refund = refundRepository.findByIdForUpdate(refundId)
