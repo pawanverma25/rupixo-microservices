@@ -8,12 +8,12 @@ import zipkin2.reporter.BytesMessageSender;
 import zipkin2.reporter.urlconnection.URLConnectionSender;
 
 @AutoConfiguration
-@ConditionalOnProperty(name = "management.zipkin.tracing.endpoint")
+@ConditionalOnProperty(name = "management.tracing.export.zipkin.endpoint")
 public class ZipkinConfig {
 
     @Bean
     public BytesMessageSender zipkinSender(
-            @Value("${management.zipkin.tracing.endpoint}") String endpoint) {
+            @Value("${management.tracing.export.zipkin.endpoint}") String endpoint) {
         return URLConnectionSender.create(endpoint);
     }
 }
