@@ -22,6 +22,14 @@ public class GatewayRoutesConfig {
     }
 
     @Bean
+    public RouterFunction<ServerResponse> paymentServiceRoutes() {
+        return route("payment-service-v1")
+                .route(path("/v1/orders/**", "/v1/payment/**", "/v1/payments/**"), http())
+                .filter(lb("payment-service"))
+                .build();
+    }
+
+    @Bean
     public RouterFunction<ServerResponse> checkoutPublicRoute() {
         return route("payment-service-checkout-v1")
                 .route(path("/v1/checkout/**"), http())
