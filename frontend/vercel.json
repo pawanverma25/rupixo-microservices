@@ -1,0 +1,10 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": "nextjs",
+  "ignoreCommand": "git diff HEAD^ HEAD --quiet -- .",
+  "functions": {
+    "src/app/api/gateway/[...path]/route.ts": {
+      "maxDuration": 30
+    }
+  }
+}

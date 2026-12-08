@@ -1,0 +1,25 @@
+# Caddy TLS Reverse Proxy Template for Rupixo API Gateway on OCI
+#
+# Prerequisites:
+#   1. Point your DNS A/AAAA record (e.g. api.example.com) to your OCI VM public IP.
+#   2. Open ports 80 and 443 in the OCI VCN Security List / NSG and host firewall (ufw/iptables).
+#   3. Keep docker-compose.prod.yml binding api-gateway-service to 127.0.0.1:8080:8080
+#      and monitoring UIs (3000, 9090, 9411, 8761) to 127.0.0.1.
+#   4. Copy to /etc/caddy/Caddyfile, replace `api.example.com`, and reload Caddy:
+#        sudo systemctl reload caddy
+#
+# Caddy automatically provisions and renews Let's Encrypt TLS certificates.
+
+api.example.com {
+	encode gzip zstd
+
+	reverse_proxy 127.0.0.1:8080 {
+		header_up X-Real-IP {remote_host}
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		-Server
+	}
+}

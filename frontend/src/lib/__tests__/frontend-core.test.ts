@@ -15,6 +15,17 @@ import {
   shouldUseSecureCookie,
 } from "../server/gateway-config.ts";
 import { applyRefundToWorkspace, applyWebhookEventsToWorkspace } from "../webhook-sync.ts";
+import {
+  getDefaultObservabilityLinks,
+  loadObservabilityLinks,
+  loadObservabilityOverrides,
+  OBSERVABILITY_STORAGE_KEY,
+  OBSERVABILITY_UPDATED_EVENT,
+  resetObservabilityOverrides,
+  resolveObservabilityLinks,
+  sanitizeObservabilityUrl,
+  saveObservabilityOverrides,
+} from "../observability.ts";
 import type { MerchantWorkspaceState } from "../workspace-store.ts";
 import type { ReceivedWebhookEvent } from "../types.ts";
 
@@ -673,4 +684,111 @@ test("applyRefundToWorkspace promotes CAPTURING to CAPTURED without touching FAI
     createdAt: "2026-12-07T00:00:11.000Z",
   });
   assert.equal(s2.payments[1].status, "FAILED");
+});
+
+test("sanitizeObservabilityUrl accepts http/https and rejects unsafe or malformed URLs", () => {
+  assert.equal(sanitizeObservabilityUrl("http://localhost:3000"), "http://localhost:3000");
+  assert.equal(sanitizeObservabilityUrl("  https://grafana.rupixo.dev/  "), "https://grafana.rupixo.dev");
+  assert.equal(
+    sanitizeObservabilityUrl("https://grafana.rupixo.dev/d/rupixo/"),
+    "https://grafana.rupixo.dev/d/rupixo"
+  );
+
+  assert.equal(sanitizeObservabilityUrl("javascript:alert(1)"), null);
+  assert.equal(sanitizeObservabilityUrl("JAVASCRIPT:alert(1)"), null);
+  assert.equal(sanitizeObservabilityUrl("data:text/html,<script>alert(1)</script>"), null);
+  assert.equal(sanitizeObservabilityUrl("ftp://localhost:3000"), null);
+  assert.equal(sanitizeObservabilityUrl("//evil.example.com"), null);
+  assert.equal(sanitizeObservabilityUrl("not a url"), null);
+  assert.equal(sanitizeObservabilityUrl("   "), null);
+  assert.equal(sanitizeObservabilityUrl(null), null);
+  assert.equal(sanitizeObservabilityUrl(undefined), null);
+});
+
+test("resolveObservabilityLinks merges valid overrides and falls back to defaults", () => {
+  const defaults = getDefaultObservabilityLinks();
+  assert.equal(defaults.grafana, "http://localhost:3000");
+  assert.equal(defaults.prometheus, "http://localhost:9090");
+  assert.equal(defaults.zipkin, "http://localhost:9411");
+  assert.equal(defaults.eureka, "http://localhost:8761");
+
+  const merged = resolveObservabilityLinks(
+    {
+      grafana: "https://grafana.internal.rupixo.dev/",
+      prometheus: "javascript:alert(1)",
+      zipkin: "   ",
+      eureka: "http://127.0.0.1:18761",
+    },
+    defaults
+  );
+
+  assert.equal(merged.grafana, "https://grafana.internal.rupixo.dev");
+  assert.equal(merged.prometheus, defaults.prometheus);
+  assert.equal(merged.zipkin, defaults.zipkin);
+  assert.equal(merged.eureka, "http://127.0.0.1:18761");
+});
+
+test("observability localStorage helpers save, load, sanitize, dispatch events, and reset", () => {
+  const store = new Map<string, string>();
+  const dispatched: string[] = [];
+  const originalWindow = (globalThis as { window?: unknown }).window;
+
+  (globalThis as { window?: unknown }).window = {
+    localStorage: {
+      getItem: (key: string) => store.get(key) ?? null,
+      setItem: (key: string, value: string) => {
+        store.set(key, value);
+      },
+      removeItem: (key: string) => {
+        store.delete(key);
+      },
+    },
+    dispatchEvent: (event: Event) => {
+      dispatched.push(event.type);
+      return true;
+    },
+  };
+
+  try {
+    // Save valid + invalid entries: invalid entries are dropped, valid ones persisted
+    const saved = saveObservabilityOverrides({
+      grafana: "https://grafana.example.com/",
+      prometheus: "javascript:alert(1)",
+      zipkin: "http://127.0.0.1:19411",
+    });
+    assert.equal(saved.grafana, "https://grafana.example.com");
+    assert.equal(saved.prometheus, "http://localhost:9090");
+    assert.equal(saved.zipkin, "http://127.0.0.1:19411");
+    assert.deepEqual(dispatched, [OBSERVABILITY_UPDATED_EVENT]);
+
+    const loadedOverrides = loadObservabilityOverrides();
+    assert.deepEqual(loadedOverrides, {
+      grafana: "https://grafana.example.com",
+      zipkin: "http://127.0.0.1:19411",
+    });
+    assert.equal(loadObservabilityLinks().grafana, "https://grafana.example.com");
+
+    // Malformed or non-object JSON in localStorage fails safely
+    store.set(OBSERVABILITY_STORAGE_KEY, "{not-valid-json");
+    assert.deepEqual(loadObservabilityOverrides(), {});
+    store.set(OBSERVABILITY_STORAGE_KEY, JSON.stringify(["http://localhost:3000"]));
+    assert.deepEqual(loadObservabilityOverrides(), {});
+
+    // Saving empty overrides clears storage key
+    saveObservabilityOverrides({});
+    assert.equal(store.has(OBSERVABILITY_STORAGE_KEY), false);
+
+    // Reset clears storage and dispatches event
+    store.set(OBSERVABILITY_STORAGE_KEY, JSON.stringify({ grafana: "https://x.test" }));
+    const resetLinks = resetObservabilityOverrides();
+    assert.equal(store.has(OBSERVABILITY_STORAGE_KEY), false);
+    assert.equal(resetLinks.grafana, "http://localhost:3000");
+    assert.equal(dispatched.filter((t) => t === OBSERVABILITY_UPDATED_EVENT).length, 3);
+  } finally {
+    if (originalWindow === undefined) {
+      delete (globalThis as { window?: unknown }).window;
+    } else {
+      (globalThis as { window?: unknown }).window = originalWindow;
+    }
+  }
 });
