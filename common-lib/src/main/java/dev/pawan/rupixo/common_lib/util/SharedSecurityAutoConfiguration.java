@@ -46,8 +46,8 @@ public class SharedSecurityAutoConfiguration {
     @Bean
     @ConditionalOnMissingBean
     public WebhookUrlValidator webhookUrlValidator(
-            @Value("${app.webhook.require-https:false}") boolean requireHttps,
-            @Value("${app.webhook.allow-private-targets:true}") boolean allowPrivateTargets) {
+            @Value("${app.webhook.require-https:true}") boolean requireHttps,
+            @Value("${app.webhook.allow-private-targets:false}") boolean allowPrivateTargets) {
         return new WebhookUrlValidator(requireHttps, allowPrivateTargets);
     }
 

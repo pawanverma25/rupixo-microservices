@@ -92,8 +92,8 @@ public class IdempotencyFilter extends OncePerRequestFilter {
         int separatorIndex = storedValue.indexOf(SEPARATOR);
         if(separatorIndex < 0){
             var ex = new IdempotencyConflictException("Request is in progress");
-            //TODO: Handle exception properly in global exception handler
             handlerExceptionResolver.resolveException(request, response, null, ex);
+            return;
         }
 
         int status = Integer.parseInt(storedValue.substring(0, separatorIndex));

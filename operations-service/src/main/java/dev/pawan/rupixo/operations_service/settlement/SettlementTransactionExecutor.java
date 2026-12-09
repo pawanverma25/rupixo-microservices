@@ -16,12 +16,14 @@ import dev.pawan.rupixo.operations_service.repository.SettlementRepository;
 import dev.pawan.rupixo.operations_service.settlement.dto.BankTransferResult;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 @Component
@@ -46,22 +48,43 @@ public class SettlementTransactionExecutor {
             return;
         }
 
-        Long totalAmountUnits = unsettledPayments.stream()
-                .map(PaymentSettlementView::amountUnits)
-                .reduce(0L, Long::sum);
+        List<UUID> candidateIds = unsettledPayments.stream()
+                .map(PaymentSettlementView::paymentId)
+                .toList();
+        Set<UUID> alreadyClaimedIds = settlementPaymentRepository.findExistingPaymentIds(candidateIds);
+        List<PaymentSettlementView> paymentsToSettle = unsettledPayments.stream()
+                .filter(p -> !alreadyClaimedIds.contains(p.paymentId()))
+                .toList();
 
-        Money totalAmount = Money.of(totalAmountUnits, unsettledPayments.getFirst().currency());
+        if (paymentsToSettle.isEmpty()) {
+            log.info("All unsettled payments for merchant {} are already claimed by an existing settlement", merchantId);
+            return;
+        }
 
-        long fee = Math.round(totalAmount.getAmountUnits() * FEE);
-        long gst = Math.round(totalAmount.getAmountUnits() * GST);
+        String currency = paymentsToSettle.getFirst().currency();
 
-        Money feeAmount = new Money(fee, totalAmount.getCurrency());
-        Money gstAmount = new Money(gst, totalAmount.getCurrency());
-        Money netAmount = totalAmount.subtract(feeAmount).subtract(gstAmount);
+        long totalAmountUnits = paymentsToSettle.stream()
+                .mapToLong(p -> p.amountUnits() != null ? p.amountUnits() : 0L)
+                .sum();
+        long totalRefundUnits = paymentsToSettle.stream()
+                .mapToLong(p -> p.refundedAmountUnits() != null ? p.refundedAmountUnits() : 0L)
+                .sum();
+
+        long settleableAmountUnits = Math.max(0L, totalAmountUnits - totalRefundUnits);
+        long fee = Math.round(settleableAmountUnits * FEE);
+        long gst = Math.round(fee * GST);
+        long netUnits = Math.max(0L, settleableAmountUnits - fee - gst);
+
+        Money totalAmount = Money.of(totalAmountUnits, currency);
+        Money refundAmount = Money.of(totalRefundUnits, currency);
+        Money feeAmount = new Money(fee, currency);
+        Money gstAmount = new Money(gst, currency);
+        Money netAmount = new Money(netUnits, currency);
 
         Settlement settlement = Settlement.builder()
                 .merchantId(merchantId)
                 .grossAmount(totalAmount)
+                .refundAmount(refundAmount)
                 .feeAmount(feeAmount)
                 .gstAmount(gstAmount)
                 .netAmount(netAmount)
@@ -71,14 +94,14 @@ public class SettlementTransactionExecutor {
         settlementRepository.save(settlement);
 
         try {
-            List<SettlementPayment> settlementPayments = unsettledPayments.stream()
+            List<SettlementPayment> settlementPayments = paymentsToSettle.stream()
                     .map(payment -> SettlementPayment.builder()
                             .id(new SettlementPaymentId(settlement.getId(), payment.paymentId()))
                             .settlement(settlement)
                             .build())
                     .toList();
 
-            settlementPaymentRepository.saveAll(settlementPayments);
+            settlementPaymentRepository.saveAllAndFlush(settlementPayments);
 
 
 
@@ -96,9 +119,17 @@ public class SettlementTransactionExecutor {
             settlement.setBankReference(bankTransferResult.bankRegistrationRef());
             settlement.setStatus(SettlementStatus.TRANSFER_PENDING);
             settlementRepository.save(settlement);
+        } catch (DataIntegrityViolationException e) {
+            log.warn("Concurrent settlement detected for merchant {}, rolling back duplicate claim", merchantId, e);
+            throw e;
         } catch (Exception e) {
             log.error("Error while processing settlement for merchant {}: {} on date: {}", merchantId, e.getMessage(), settlementDate, e);
             settlement.setStatus(SettlementStatus.FAILED);
+            String reason = e.getMessage();
+            if (reason != null && reason.length() > 255) {
+                reason = reason.substring(0, 255);
+            }
+            settlement.setFailureReason(reason);
             settlementRepository.save(settlement);
         }
     }
@@ -129,8 +160,8 @@ public class SettlementTransactionExecutor {
             log.info("Settlement processed successfully, settlementId: {}", settlement.getId());
             outboxEventPublisher.publish(EventAggregateType.SETTLEMENT, settlementId,
                     "SETTLEMENT_PROCESSED", Map.of(
-                            "settlementId", settlement,
-                            "merchantId", settlement.getMerchantId(),
+                            "settlementId", settlement.getId().toString(),
+                            "merchantId", settlement.getMerchantId().toString(),
                             "status", settlement.getStatus().name(),
                             "settlementAmount", settlement.getNetAmount().getAmountUnits(),
                             "settlementCurrency", settlement.getNetAmount().getCurrency()
@@ -143,8 +174,8 @@ public class SettlementTransactionExecutor {
             log.warn("Settlement failed, settlementId: {}", settlement.getId());
             outboxEventPublisher.publish(EventAggregateType.SETTLEMENT, settlementId,
                     "SETTLEMENT_FAILED", Map.of(
-                            "settlementId", settlement,
-                            "merchantId", settlement.getMerchantId(),
+                            "settlementId", settlement.getId().toString(),
+                            "merchantId", settlement.getMerchantId().toString(),
                             "status", settlement.getStatus().name(),
                             "settlementAmount", settlement.getNetAmount().getAmountUnits(),
                             "settlementCurrency", settlement.getNetAmount().getCurrency()

@@ -1,6 +1,15 @@
 # Rupixo Microservices
 
-A full-stack payment gateway, card vault, and merchant operations platform built with **Java 25**, **Spring Boot 4.1.2**, **Spring Cloud 2025.1.4**, and a **Next.js 16.5.0** merchant console & hosted checkout UI.
+[![Spring Boot](https://img.shields.io/badge/Spring%20Boot-4.1.2-brightgreen.svg)](https://spring.io/projects/spring-boot)
+[![Spring Cloud](https://img.shields.io/badge/Spring%20Cloud-2025.1.4-brightgreen.svg)](https://spring.io/projects/spring-cloud)
+[![Java](https://img.shields.io/badge/Java-25%20(Virtual%20Threads)-orange.svg)](https://openjdk.org/)
+[![Next.js](https://img.shields.io/badge/Next.js-16.5.0-black.svg)](https://nextjs.org/)
+[![PostgreSQL](https://img.shields.io/badge/Database-PostgreSQL%2018-blue.svg)](https://www.postgresql.org/)
+[![Redis](https://img.shields.io/badge/Cache%20%26%20Queue-Redis%207-red.svg)](https://redis.io/)
+[![Apache Kafka](https://img.shields.io/badge/Streaming-Apache%20Kafka%20KRaft-black.svg)](https://kafka.apache.org/)
+[![PCI-DSS](https://img.shields.io/badge/Security-PCI--DSS%20Envelope%20Encryption-purple.svg)](#features-at-a-glance)
+
+A full-stack distributed payment gateway, PCI-style card vault, and merchant operations platform built with **Java 25 (Virtual Threads)**, **Spring Boot 4.1.2**, **Spring Cloud 2025.1.4**, and a **Next.js 16.5.0** merchant console & hosted checkout UI.
 
 ---
 
@@ -8,21 +17,22 @@ A full-stack payment gateway, card vault, and merchant operations platform built
 
 | Guide | What It Covers |
 | :--- | :--- |
-| **[Architecture & Core Flows](docs/architecture.md)** | Gateway auth & rate limiting, idempotency, payment saga & state machine, refunds, card vault encryption, transactional outbox, Kafka webhooks, DLQ, and settlements. |
+| **[Architecture & Core Flows](docs/architecture.md)** | 7-phase payment lifecycle, UML sequence/FSM/ERD diagrams, gateway auth & Lua rate limiting, idempotency, payment saga, card vault encryption, outbox, Kafka webhooks, DLQ, Chaos Monkey simulator, and settlements. |
 | **[API Reference](docs/api-reference.md)** | Complete endpoint tables across `merchant-service`, `payment-service`, `vault-service`, `operations-service`, and `/internal/**`. |
-| **[Frontend Console & BFF](docs/frontend.md)** | Next.js 16 BFF proxy, `HttpOnly` JWT vs. API Key auth modes, dashboard routes, hosted `/checkout/[orderId]`, and `/api/webhook-receiver`. |
+| **[End-to-End Payment Walkthrough](docs/payment-walkthrough.md)** | Step-by-step `curl` guide from merchant signup, sandbox KYC, and API key creation through order creation, card tokenization, payment, and refund. |
+| **[Frontend Console & BFF](docs/frontend.md)** | Next.js 16 BFF proxy, `HttpOnly` JWT vs. API Key auth modes, dashboard routes, hosted `/checkout/[orderId]`, Vercel deployment, and `/api/webhook-receiver` (also see [frontend/README.md](frontend/README.md)). |
 | **[Local Setup, Deployment & Ops](docs/deployment.md)** | Local Docker infrastructure, Maven build & startup order, `docker-compose.prod.yml` for OCI Ampere A1 ARM64, Caddy TLS, `.env` reference, and sandbox test values. |
 
 ---
 
 ## Features at a Glance
 
-- **Merchant Onboarding & Dual Auth**: Merchant signup/login (JWT), KYC & settlement bank configuration, one-click sandbox KYC activation, customer directory, and revocable/rotatable API keys (`rzp_<env>_...`) with a 24-hour rotation grace period.
+- **Merchant Onboarding & Zero-Downtime Key Rotation**: Merchant signup/login (JWT), KYC & settlement bank configuration, one-click sandbox KYC activation, customer directory, and revocable/rotatable API keys (`rzp_<env>_...`) with a **24-hour rotation grace period** where both old and new secrets work.
 - **Orders & Hosted Checkout**: Order lifecycle with expiry, HMAC-signed public checkout sessions (`/checkout/[orderId]`), and an embeddable checkout widget.
-- **Multi-Rail Payments & Refunds**: Card (tokenized), UPI, and NetBanking rails orchestrated via a non-blocking payment saga, state machine (`PaymentTransitionLog`), manual/auto capture, simulated bank callbacks (`ChaosMode`), and partial/full refunds.
-- **PCI-Style Card Vault**: Two-layer AES-256-GCM envelope encryption (per-card random DEK encrypted by `vault.master-key`) with in-memory PAN byte zeroing.
-- **Reliability & Concurrency**: Redis + DB request idempotency (`X-Idempotency-Key`), sliding-window API key rate limiting, Resilience4j circuit breakers/retries/bulkheads, and ShedLock-coordinated schedulers.
-- **Event-Driven Webhooks & DLQ**: Transactional outbox → Kafka (`payment.events`, `order.events`, `refund.events`, `settlement.events`) → SSRF-validated, HMAC-SHA256-signed (`X-Rupixo-Signature`) delivery on virtual threads with exponential backoff retries and Dead-Letter Queue (DLQ) replay.
+- **Multi-Rail Payments, Saga & Chaos Simulator**: Card (tokenized), UPI, and NetBanking rails orchestrated via a non-blocking payment saga, finite state machine (`PaymentTransitionLog`), manual/auto capture, Chaos Monkey bank/refund simulators (`NORMAL`, `SLOW`, `SUCCESS`, `FAILURE`, `TIMEOUT`), and partial/full refunds.
+- **PCI-Style Card Vault**: Two-layer AES-256-GCM envelope encryption (per-card random 32-byte DEK encrypted by `vault.master-key`) with immediate in-memory PAN byte zeroing (`Arrays.fill`).
+- **Reliability & High-Throughput Concurrency**: Java 25 Virtual Threads, Redis + DB request idempotency (`X-Idempotency-Key`), atomic Redis Lua sliding-window rate limiting (fail-open resilience), Resilience4j circuit breakers/retries/bulkheads, and ShedLock-coordinated schedulers.
+- **Event-Driven Webhooks & DLQ**: Transactional outbox → Kafka (`payment.events`, `order.events`, `refund.events`, `settlement.events`) → SSRF-validated, HMAC-SHA256-signed (`X-Rupixo-Signature`) delivery on virtual threads with exponential backoff (`1m`–`24h`), 60s DB reconciliation, and Dead-Letter Queue (DLQ) replay.
 - **T+1 Settlements**: Automated daily (`23:00`) and on-demand sandbox settlement batches with 2% platform fee + 18% GST calculation.
 - **Next.js 16 Merchant Console**: Full BFF-proxied dashboard with live gateway health, telemetry charts, interactive API playground, and a built-in webhook receiver.
 
@@ -127,4 +137,26 @@ rupixo-microservices/
    cd frontend && cp .env.example .env.local && npm install && npm run dev
    ```
 
-For full local setup, Docker/OCI Ampere A1 deployment, environment variables, and sandbox test values, see **[docs/deployment.md](docs/deployment.md)**.
+For full local setup, Docker/OCI Ampere A1 deployment, environment variables, troubleshooting, and sandbox test values, see **[docs/deployment.md](docs/deployment.md)**.
+
+---
+
+## Testing & Verification
+
+```bash
+# Compile & run backend tests across all 8 Maven modules
+./mvnw -B test            # Linux / macOS
+.\mvnw.cmd -B test        # Windows PowerShell
+
+# Run frontend unit tests, lint, and production build
+cd frontend
+npm test
+npm run lint
+npm run build
+```
+
+---
+
+## License
+
+This project is open-source. Add a root `LICENSE` file (e.g., MIT) if distributing publicly.

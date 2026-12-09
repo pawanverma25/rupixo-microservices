@@ -11,7 +11,9 @@ import java.util.List;
 public class RoutesMatcher {
 
     private static final List<String> BUILTIN_PUBLIC_ROUTES = List.of(
-            "/v1/checkout/**"
+            "/v1/checkout/**",
+            "/v1/auth/signup",
+            "/v1/auth/login"
     );
 
     private final SecurityRouteProperties securityRouteProperties;
@@ -33,5 +35,13 @@ public class RoutesMatcher {
     public boolean isApiKeyProtected(String path) {
         return securityRouteProperties.getApiKeyRoutes().stream()
                 .anyMatch(pattern -> antPathMatcher.match(pattern, path));
+    }
+
+    public boolean hasJwtRoutes() {
+        return !securityRouteProperties.getJwtRoutes().isEmpty();
+    }
+
+    public boolean hasApiKeyRoutes() {
+        return !securityRouteProperties.getApiKeyRoutes().isEmpty();
     }
 }

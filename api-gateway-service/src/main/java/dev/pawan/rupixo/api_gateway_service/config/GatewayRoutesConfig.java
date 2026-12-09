@@ -14,6 +14,22 @@ import static org.springframework.cloud.gateway.server.mvc.predicate.GatewayRequ
 public class GatewayRoutesConfig {
 
     @Bean
+    public RouterFunction<ServerResponse> merchantServiceRoutes() {
+        return route("merchant-service-v1")
+                .route(path("/v1/auth/**", "/v1/merchants/**"), http())
+                .filter(lb("merchant-service"))
+                .build();
+    }
+
+    @Bean
+    public RouterFunction<ServerResponse> vaultServiceRoutes() {
+        return route("vault-service-v1")
+                .route(path("/v1/vault/**"), http())
+                .filter(lb("vault-service"))
+                .build();
+    }
+
+    @Bean
     public RouterFunction<ServerResponse> operationsServiceRoute() {
         return route("operations-service-v1")
                 .route(path("/v1/operations/**"), http())

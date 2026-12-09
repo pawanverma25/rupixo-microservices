@@ -53,7 +53,4 @@ public class ApiKey extends BaseEntity {
     public boolean isInGracePeriod() {
         return gracePeriodExpiresAt != null && LocalDateTime.now().isBefore(gracePeriodExpiresAt);
     }
-
-    public void setPrevoiusKeySecretHash(String keySecretHash) {
-    }
 }

@@ -66,6 +66,11 @@ Every microservice has a multi-stage `Dockerfile` (`eclipse-temurin:25-jdk` buil
    ```bash
    cp .env.example .env
    ```
+   Generate Base64-encoded AES-256 keys (required by `VaultEncryptionConfig`, which Base64-decodes `VAULT_MASTER_KEY` and `WEBHOOK_SECRET_ENCRYPTION_KEY`) and a strong JWT secret:
+   ```bash
+   openssl rand -base64 32   # Use for VAULT_MASTER_KEY, WEBHOOK_SECRET_ENCRYPTION_KEY, and JWT_SECRET_KEY
+   ```
+   For `KAFKA_CLUSTER_ID`, generate a 22-character Base64 UUID (e.g., `docker run --rm confluentinc/confluent-local:7.8.0 kafka-storage random-uuid`).
 2. **Validate the Compose configuration**:
    ```bash
    docker compose -f docker-compose.prod.yml config --quiet
@@ -135,6 +140,42 @@ Every microservice has a multi-stage `Dockerfile` (`eclipse-temurin:25-jdk` buil
 - **Webhook Test Receiver**: Use `POST /webhook/success` (`operations-service`, returns `204`) or the Next.js receiver at `/api/webhook-receiver` (supports `?secret=` HMAC verification).
 
 ### Operational Notes
-- **External Config Repo**: Services import configuration from `config-service` (`https://github.com/pawanverma25/rupixo-config`). Ensure `GITHUB_TOKEN` is set and `prod` properties resolve Docker service names (`postgres`, `redis`, `kafka`, `eureka-service`) when running in Compose.
+- **External Config Repo & Gateway Routing**: Services import configuration from `config-service` (`https://github.com/pawanverma25/rupixo-config`). Ensure `GITHUB_TOKEN` is set and `prod` properties resolve Docker service names (`postgres`, `redis`, `kafka`, `eureka-service`) when running in Compose. [GatewayRoutesConfig.java](file:///d:/developement/SpringBoot/rupixo-microservices/api-gateway-service/src/main/java/dev/pawan/rupixo/api_gateway_service/config/GatewayRoutesConfig.java) defines routes for `merchant-service`, `vault-service`, `payment-service`, and `operations-service`, while `GatewayAuthFilter` blocks `/internal/**` externally with `403 Forbidden`.
 - **Observability Directory (`observablity/`)**: Note the directory spelling `observablity/` in the repo. `observablity/grafana/provisioning/datasources/datasource.yml` auto-provisions Prometheus, while `observablity/grafana/provisioning/dashboards/` currently contains `dashboards.yml` without pre-built `.json` dashboard files.
-- **Gateway API Key Lookup**: `api-gateway-service`'s `ApiKeyLookupClient` targets `/internal/api-keys/{keyId}` on `merchant-service`; ensure `merchant-service` exposes or backs that internal lookup when using Basic API Key auth.
+
+### Troubleshooting Common Issues
+- **`config-service` fails to start**: Verify `GITHUB_TOKEN` is exported and has read access to `pawanverma25/rupixo-config`.
+- **Downstream services fail with `Connection refused` or unknown host**: Confirm services started in strict dependency order (`config-service` → `eureka-service` → domain services → `api-gateway-service`) and wait for Eureka registration (~15–30s).
+- **Port `3000` conflict locally**: Both `grafana` (`observablity/docker-compose.yml`) and Next.js (`frontend/`) default to port `3000`. Run Next.js on a different port (e.g., `npx next dev -p 3001`) when running Grafana locally.
+- **Docker build fails resolving `common-lib`**: Always run `docker build` from the repository root (`.`), not inside a service subdirectory.
+- **Vault fails on startup with `IllegalKeySize` / `InvalidKeyException`**: `VAULT_MASTER_KEY` must be a valid Base64-encoded 16/24/32-byte key (use `openssl rand -base64 32`).
+
+### Key Application Configuration Properties (`rupixo-config`)
+```yaml
+payment:
+  simulator:
+    poll-interval-ms: 2000
+    chaos-mode: NORMAL              # NORMAL, SLOW, SUCCESS, FAILURE, TIMEOUT
+    methods:
+      CARD:
+        min-delay-seconds: 1
+        max-delay-seconds: 5
+        success-rate: 90
+
+app:
+  rate-limiter:
+    strategy: sliding-window-lua    # fixed-window, sliding-window, sliding-window-lua
+  kafka:
+    topics:
+      payments: payment.events
+      orders: order.events
+      refunds: refund.events
+      settlements: settlement.events
+    outbox:
+      poll-interval-ms: 5000
+  webhook:
+    delivery:
+      redis-key: webhook-retry
+```
+
+For a step-by-step `curl` test flow across signup, API key creation, order creation, card tokenization, payment, and refund, see **[payment-walkthrough.md](payment-walkthrough.md)**.

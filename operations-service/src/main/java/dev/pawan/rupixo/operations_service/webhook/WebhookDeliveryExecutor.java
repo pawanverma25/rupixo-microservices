@@ -19,6 +19,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.locks.ReentrantLock;
 
 @Component
 @Slf4j
@@ -45,7 +47,22 @@ public class WebhookDeliveryExecutor {
 
     private static final int MAX_RETRIES = 7;
 
+    private final ConcurrentHashMap<UUID, ReentrantLock> deliveryLocks = new ConcurrentHashMap<>();
+
     public void deliverWebhook(UUID webhookEventId) {
+        ReentrantLock lock = deliveryLocks.computeIfAbsent(webhookEventId, ignored -> new ReentrantLock());
+        lock.lock();
+        try {
+            deliverWebhookInternal(webhookEventId);
+        } finally {
+            lock.unlock();
+            if (!lock.hasQueuedThreads()) {
+                deliveryLocks.remove(webhookEventId, lock);
+            }
+        }
+    }
+
+    private void deliverWebhookInternal(UUID webhookEventId) {
         Optional<WebhookEvent> webhookEventOpt = webhookEventRepository.findById(webhookEventId);
         if (webhookEventOpt.isEmpty()) {
             log.warn("Webhook event with ID {} not found", webhookEventId);
@@ -53,6 +70,10 @@ public class WebhookDeliveryExecutor {
         }
 
         var event = webhookEventOpt.get();
+        if (event.getStatus() == WebhookEventStatus.DELIVERED || event.getStatus() == WebhookEventStatus.DEAD) {
+            log.debug("Skipping webhook event {} with terminal status {}", webhookEventId, event.getStatus());
+            return;
+        }
 
         event.setAttempts(event.getAttempts() + 1);
         event.setLastAttemptAt(LocalDateTime.now());

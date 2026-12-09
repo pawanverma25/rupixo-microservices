@@ -37,6 +37,7 @@ public class SharedResilienceAutoConfiguration {
     }
 
     @Bean
+    @ConditionalOnProperty(name = "app.idempotency.enabled", havingValue = "true", matchIfMissing = true)
     public IdempotencyFilter getIdempotencyFilter(
             IdempotencyStore idempotencyStore,
             MerchantContext merchantContext,
@@ -62,11 +63,12 @@ public class SharedResilienceAutoConfiguration {
     }
 
     @Bean
+    @ConditionalOnProperty(name = "app.idempotency.enabled", havingValue = "true", matchIfMissing = true)
     public FilterRegistrationBean<IdempotencyFilter> idempotencyFilterRegistration(IdempotencyFilter idempotencyFilter) {
         FilterRegistrationBean<IdempotencyFilter> registrationBean = new FilterRegistrationBean<>();
         registrationBean.setFilter(idempotencyFilter);
         registrationBean.addUrlPatterns("/*");
-        registrationBean.setOrder(Ordered.HIGHEST_PRECEDENCE + 2);
+        registrationBean.setOrder(Ordered.HIGHEST_PRECEDENCE + 3);
         return registrationBean;
     }
 

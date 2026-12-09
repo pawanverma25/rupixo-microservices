@@ -16,5 +16,5 @@ public interface VaultService {
 
     List<CardTokenResponse> listTokens(UUID merchantId);
 
-    PaymentProcessorResponse charge(UUID uuid, String token, Money amount, Map<String, Object> stringObjectMap);
+    PaymentProcessorResponse charge(UUID paymentId, UUID merchantId, String token, Money amount, Map<String, Object> methodDetails);
 }

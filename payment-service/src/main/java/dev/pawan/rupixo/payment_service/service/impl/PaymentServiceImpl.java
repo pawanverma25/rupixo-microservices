@@ -93,12 +93,16 @@ public class PaymentServiceImpl implements PaymentService {
             case PaymentResult.Success success -> {
                 paymentTransitionLogService.apply(payment, PaymentEvent.CAPTURE_SUCCESS);
                 payment.setCapturedAt(LocalDateTime.now());
+                OrderRecord order = payment.getOrder();
+                order.setOrderStatus(OrderStatus.PAID);
+                orderRepository.save(order);
                 log.info("Payment captured, paymentId: {}", paymentId);
             }
             case PaymentResult.Failed failed -> {
                 paymentTransitionLogService.apply(payment, PaymentEvent.CAPTURE_FAIL);
                 payment.setErrorCode(failed.errorCode());
                 payment.setErrorDescription(failed.errorDescription());
+                payment.setFailedAt(LocalDateTime.now());
                 log.info("Payment failed, paymentId: {}", paymentId);
             }
             case PaymentResult.Pending pending -> {
@@ -155,12 +159,14 @@ public class PaymentServiceImpl implements PaymentService {
                 paymentTransitionLogService.apply(payment, PaymentEvent.CAPTURE_FAIL);
                 payment.setErrorCode(code);
                 payment.setErrorDescription(errorDescription);
+                payment.setFailedAt(LocalDateTime.now());
                 log.info("Payment capture failed, paymentId: {}", paymentId);
             }
         } else {
             paymentTransitionLogService.apply(payment, PaymentEvent.AUTHORIZE_FAIL);
             payment.setErrorCode(errorCode);
             payment.setErrorDescription(errorMessage);
+            payment.setFailedAt(LocalDateTime.now());
         }
 
         paymentRepository.save(payment);

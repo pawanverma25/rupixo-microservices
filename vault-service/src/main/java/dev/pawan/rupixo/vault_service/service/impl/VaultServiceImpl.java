@@ -105,11 +105,14 @@ public class VaultServiceImpl implements VaultService {
 
     @Override
     @Transactional
-    public PaymentProcessorResponse charge(UUID paymentId, String token, Money amount, Map<String, Object> methodDetails) {
-        CardToken cardToken = cardTokenRepository.findByTokenAndRevokedAtIsNull(token)
+    public PaymentProcessorResponse charge(UUID paymentId, UUID merchantId, String token, Money amount, Map<String, Object> methodDetails) {
+        if (merchantId == null) {
+            throw new IllegalArgumentException("merchantId is required for vault charge");
+        }
+        CardToken cardToken = cardTokenRepository.findByTokenAndMerchantAndRevokedAtIsNull(token, merchantId)
                 .orElseThrow(() -> new ResourceNotFoundException("CardToken", token));
 
-
+        String tokenPrefix = token != null && token.length() >= 4 ? token.substring(0, 4) : "****";
         VaultCard vaultCard = cardToken.getVaultCard();
 
         byte[] panBytes = null;
@@ -132,10 +135,10 @@ public class VaultServiceImpl implements VaultService {
             PaymentProcessorResponse response = paymentProcessor.charge(paymentProcessorRequest)
                     .get(5, TimeUnit.SECONDS);
 
-            log.info("Vault charge registered, token={}******", token.substring(0,4));
+            log.info("Vault charge registered, token={}******", tokenPrefix);
             return response;
         } catch (Exception e) {
-            log.warn("Vault charge failed, token={}******", token.substring(0, 4));
+            log.warn("Vault charge failed, token={}******", tokenPrefix);
             return new PaymentProcessorResponse.Failure("VAULT_CHARGE_FAILED", e.getMessage());
         } finally {
             if(panBytes != null) Arrays.fill(panBytes, (byte)0);

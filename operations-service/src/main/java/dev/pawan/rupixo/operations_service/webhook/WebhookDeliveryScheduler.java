@@ -50,8 +50,8 @@ public class WebhookDeliveryScheduler {
     @Scheduled(fixedDelayString = "${app.webhook.delivery.reconcile-interval-ms:60000}")
     public void reconcileFromDB(){
         LocalDateTime now = LocalDateTime.now();
-        List<WebhookEvent> dueEvents = webhookEventRepository.findByStatusAndNextRetryAtBefore(
-                WebhookEventStatus.PENDING,
+        List<WebhookEvent> dueEvents = webhookEventRepository.findByStatusInAndNextRetryAtBefore(
+                List.of(WebhookEventStatus.PENDING, WebhookEventStatus.FAILED),
                 now
         );
 

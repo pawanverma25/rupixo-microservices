@@ -3,3 +3,9 @@ spring:
     name: api-gateway-service
   config:
     import: configserver:${CONFIG_SERVER_URL:http://localhost:8888}
+
+app:
+  security:
+    trust-inbound-headers: false
+  idempotency:
+    enabled: false

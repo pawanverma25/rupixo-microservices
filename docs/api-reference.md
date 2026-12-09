@@ -120,6 +120,7 @@ All external API requests should go through `api-gateway-service` (`:8080`) or t
 
 | Service | Method | Path | Description |
 | :--- | :--- | :--- | :--- |
+| `merchant-service` | `GET` | `/internal/api-keys/{keyId}` | Return `ApiKeyCacheEntry` (hashes, grace period, enabled status) for gateway lookup. |
 | `merchant-service` | `POST` | `/internal/customers/find-or-create` | Find customer by `(merchantId, email)` or create one; returns `UUID`. |
 | `merchant-service` | `POST` | `/internal/merchants/find-or-create` | Alternate customer find-or-create endpoint delegating to `CustomerService`. |
 | `merchant-service` | `GET` | `/internal/merchants/{merchantId}/webhook-targets` | Return enabled webhook targets with decrypted secrets for an `eventType`. |
@@ -129,3 +130,34 @@ All external API requests should go through `api-gateway-service` (`:8080`) or t
 | `payment-service` | `POST` | `/internal/payments/mark-settled` | Mark a `List<UUID>` of payments as `SETTLED`. |
 | `vault-service` | `POST` | `/internal/vault/tokenize` | Internal card tokenization endpoint used by `CheckoutController`. |
 | `vault-service` | `POST` | `/internal/vault/charge` | Decrypt card PAN for an active token and submit to `CardPaymentProcessor`. |
+
+---
+
+## 6. Standard Error Response Contract
+
+All REST errors handled by [GlobalExceptionHandler.java](file:///d:/developement/SpringBoot/rupixo-microservices/common-lib/src/main/java/dev/pawan/rupixo/common_lib/exception/GlobalExceptionHandler.java) and [GatewayAuthFilter.java](file:///d:/developement/SpringBoot/rupixo-microservices/api-gateway-service/src/main/java/dev/pawan/rupixo/api_gateway_service/security/GatewayAuthFilter.java) return a unified JSON payload ([ErrorResponse.java](file:///d:/developement/SpringBoot/rupixo-microservices/common-lib/src/main/java/dev/pawan/rupixo/common_lib/exception/ErrorResponse.java)):
+
+```json
+{
+  "errorCode": "VALIDATION_FAILED",
+  "errorDescription": "email: Email is required",
+  "timestamp": "2026-12-09T20:15:00.123456",
+  "fieldErrors": [
+    {
+      "field": "email",
+      "message": "Email is required"
+    }
+  ]
+}
+```
+(`fieldErrors` is omitted via `@JsonInclude(NON_NULL)` for non-validation errors.)
+
+| HTTP Status | `errorCode` | Trigger |
+| :--- | :--- | :--- |
+| `400 Bad Request` | `VALIDATION_FAILED`, `INVALID_ARGUMENT`, `INVALID_STATE_TRANSITION`, `MALFORMED_REQUEST_BODY`, `INVALID_PARAMETER`, or domain rule code | Bean validation failure, bad JSON/parameter, illegal FSM transition, or `BusinessRuleViolationException`. |
+| `401 Unauthorized` | `UNAUTHORIZED` | Missing/invalid JWT or API key credentials at `api-gateway-service`. |
+| `403 Forbidden` | `FORBIDDEN` | Attempted external access to `/internal/**` through `api-gateway-service`. |
+| `404 Not Found` | `<RESOURCE>_NOT_FOUND` | `ResourceNotFoundException` (e.g., `ORDER_NOT_FOUND`, `PAYMENT_NOT_FOUND`). |
+| `409 Conflict` | `DUPLICATE_MERCHANT_EMAIL`, `ORDER_RECEIPT_DUPLICATE`, `IDEMPOTENCY_CONFLICT`, `DATA_INTEGRITY_VIOLATION` | Duplicate resource, in-flight `X-Idempotency-Key` collision, or DB constraint violation. |
+| `429 Too Many Requests` | `RATE_LIMIT_EXCEEDED` | API key sliding-window quota exceeded (includes `X-RateLimit-Remaining`, `X-RateLimit-Reset`, `X-Retry-After`). |
+| `500 Internal Server Error` | `INTERNAL_ERROR` | Unhandled server exception. |

@@ -57,4 +57,20 @@ Protected by `DashboardLayout` (redirects unauthenticated users to `/login`) and
 
 - **`/api/webhook-receiver`** (`frontend/src/app/api/webhook-receiver/route.ts`): An in-memory receiver (`globalThis.__rupixoWebhookEvents`, capped at 50 events) supporting `POST`, `GET`, and `DELETE`. When `?secret=<webhookSecret>` is provided, it verifies the `X-Rupixo-Signature` HMAC-SHA256 header.
 - **Workspace Sync (`src/lib/workspace-sync.ts`)**: `syncFromWebhooks()` reconciles captured webhook events into the browser's per-merchant `localStorage` workspace using monotonic status ranks so the dashboard updates seamlessly during local testing.
-- **Unit Tests**: Run `npm test` inside `frontend/` (`node --test src/lib/__tests__/frontend-core.test.ts`).
+
+---
+
+## 5. Testing, Local Port Conflicts & Vercel Deployment
+
+- **Checks & Unit Tests**:
+  ```bash
+  cd frontend
+  npm test        # node --test src/lib/__tests__/frontend-core.test.ts
+  npm run lint    # ESLint
+  npm run build   # Next.js production build
+  ```
+- **Local Port `3000` Conflict**: Both Grafana (`observablity/docker-compose.yml`) and Next.js (`npm run dev`) default to port `3000`. Run Next.js on a separate port (`npx next dev -p 3001`) if Grafana is active.
+- **Deploying to Vercel** (see [frontend/README.md](file:///d:/developement/SpringBoot/rupixo-microservices/frontend/README.md)):
+  - Set the Vercel **Root Directory** to `frontend` (`frontend/vercel.json` configures a 30s `maxDuration` for `/api/gateway/[...path]`).
+  - Set `RUPIXO_GATEWAY_URL=https://<your-oci-api-domain>` (and optionally `RUPIXO_COOKIE_SECURE=true`) in Vercel environment variables.
+  - **Serverless Caveat**: Because `/api/webhook-receiver` stores events in an in-memory `globalThis` buffer, it is intended for single-process local development only. In Vercel serverless production, inspect webhook attempts via Postgres-backed **Delivery Logs** (`GET /v1/operations/webhook-deliveries`) and **DLQ** (`GET /v1/operations/dlq`) on `/dashboard/webhooks`.

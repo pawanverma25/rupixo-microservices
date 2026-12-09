@@ -79,11 +79,12 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(RateLimitExceededException.class)
     public ResponseEntity<ErrorResponse> handleRateLimitExceeded(RateLimitExceededException ex) {
+        long retryAfterSeconds = Math.max(1L, ex.getResetTimeMillis());
         return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
                 .header("X-RateLimit-Remaining", "0")
-                .header("X-Retry-After",    String.valueOf(ex.getResetTimeMillis()))
+                .header("Retry-After", String.valueOf(retryAfterSeconds))
                 .header("X-RateLimit-Reset", String.valueOf(
-                        Instant.now().plusSeconds(ex.getResetTimeMillis()).getEpochSecond()
+                        Instant.now().plusSeconds(retryAfterSeconds).getEpochSecond()
                 ))
                 .body(ErrorResponse.of("RATE_LIMIT_EXCEEDED", ex.getMessage()));
     }

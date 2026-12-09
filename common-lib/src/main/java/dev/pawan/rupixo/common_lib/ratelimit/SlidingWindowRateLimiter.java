@@ -37,7 +37,7 @@ public class SlidingWindowRateLimiter implements RateLimiter {
                 long retryAfter = 1;
                 if (oldestTimeStamp != null) {
                     long windowExpiresMs = oldestTimeStamp.longValue() + timeWindowInSeconds * 1000;
-                    retryAfter = windowExpiresMs - nowMs;
+                    retryAfter = Math.max(1L, (windowExpiresMs - nowMs) / 1000);
                 }
                 return RateLimitResult.denied(retryAfter);
             }

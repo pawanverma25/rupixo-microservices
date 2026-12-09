@@ -66,8 +66,8 @@ public class OrderServiceImpl implements OrderService {
         if (request.customerDetails() != null) {
             customerId = customerServiceClient.findOrCreate(
                     new FindOrCreateCustomerRequest(merchantId,
-                            request.customerDetails().email(),
                             request.customerDetails().name(),
+                            request.customerDetails().email(),
                             request.customerDetails().phone())
             );
         }

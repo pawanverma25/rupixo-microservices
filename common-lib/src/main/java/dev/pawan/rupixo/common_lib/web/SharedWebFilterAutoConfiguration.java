@@ -17,7 +17,7 @@ public class SharedWebFilterAutoConfiguration {
     public FilterRegistrationBean<Filter> merchantContextRegistration(MerchantContext merchantContext) {
         FilterRegistrationBean<Filter> registration =
                 new FilterRegistrationBean<>(new MerchantContextFilter(merchantContext));
-        registration.setOrder(Ordered.HIGHEST_PRECEDENCE + 1);
+        registration.setOrder(Ordered.HIGHEST_PRECEDENCE + 2);
         registration.addUrlPatterns("/*");
         return registration;
     }

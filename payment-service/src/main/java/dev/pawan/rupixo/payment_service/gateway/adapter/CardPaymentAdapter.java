@@ -38,6 +38,7 @@ public class CardPaymentAdapter implements PaymentAdapter {
         PaymentProcessorResponse paymentProcessorResponse = vaultServiceClient.charge(
                 new VaultChargeRequest(
                     paymentRequest.paymentId(),
+                    paymentRequest.merchantId(),
                     token,
                     paymentRequest.amount(),
                     paymentRequest.methodDetails()

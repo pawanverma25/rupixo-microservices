@@ -22,6 +22,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDateTime;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -74,6 +75,7 @@ public class PaymentAuthorizationRecoder {
                 paymentTransitionLogService.apply(payment, PaymentEvent.AUTHORIZE_FAIL);
                 payment.setErrorCode(failed.errorCode());
                 payment.setErrorDescription(failed.errorDescription());
+                payment.setFailedAt(LocalDateTime.now());
             }
             case PaymentResult.Pending pending -> {
                 payment.setProcessorReference(pending.paymentRegistrationRef());
@@ -97,6 +99,7 @@ public class PaymentAuthorizationRecoder {
         paymentTransitionLogService.apply(payment, PaymentEvent.AUTHORIZE_FAIL);
         payment.setErrorCode(errorCode);
         payment.setErrorDescription(errorDescription);
+        payment.setFailedAt(LocalDateTime.now());
         paymentRepository.save(payment);
         return paymentMapper.toResponse(payment);
     }

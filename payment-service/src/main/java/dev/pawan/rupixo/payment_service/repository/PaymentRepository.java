@@ -34,6 +34,10 @@ public interface PaymentRepository extends JpaRepository<Payment, UUID> {
     @Query("SELECT p FROM Payment p WHERE p.merchantId = :merchantId AND p.status = :paymentStatus and p.settledAt IS NULL")
     List<Payment> findAllByMerchantIdAndStatus(UUID merchantId, PaymentStatus paymentStatus);
 
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT p FROM Payment p WHERE p.merchantId = :merchantId AND p.status IN :statuses AND p.settledAt IS NULL")
+    List<Payment> findAllUnsettledByMerchantIdAndStatuses(UUID merchantId, List<PaymentStatus> statuses);
+
     Optional<Payment> findByMerchantIdAndIdempotencyKey(UUID merchantId, String idempotencyKey);
 
     List<Payment> findByMerchantIdOrderByCreatedAtDesc(UUID merchantId);

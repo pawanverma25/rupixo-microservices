@@ -1,5 +1,7 @@
 package dev.pawan.rupixo.merchant_service.service.impl;
 
+import dev.pawan.rupixo.common_lib.cache.ApiKeyCacheEntry;
+import dev.pawan.rupixo.common_lib.exception.BusinessRuleViolationException;
 import dev.pawan.rupixo.common_lib.exception.ResourceNotFoundException;
 import dev.pawan.rupixo.common_lib.util.RandomizerUtil;
 import dev.pawan.rupixo.common_lib.cache.ApiKeyCache;
@@ -20,6 +22,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 @Service
@@ -50,8 +53,9 @@ public class ApiKeyServiceImpl implements ApiKeyService {
                 .build();
 
         apiKey = apiKeyRepository.save(apiKey);
+        apiKeyCache.put(apiKey.getKeyId(), toCacheEntry(apiKey));
 
-            return new ApiKeyCreateResponse(
+        return new ApiKeyCreateResponse(
                 apiKey.getId(),
                 apiKey.getKeyId(),
                 rawSecret,
@@ -86,20 +90,47 @@ public class ApiKeyServiceImpl implements ApiKeyService {
         ApiKey apiKey = apiKeyRepository.findByMerchant_IdAndIdForUpdate(merchantId, keyId)
                 .orElseThrow(() -> new ResourceNotFoundException("Api key", keyId));
 
-        if(!apiKey.isEnabled()) throw new RuntimeException("Cannot rotate a disabled API key.");
+        if (!apiKey.isEnabled()) {
+            throw new BusinessRuleViolationException("API_KEY_DISABLED", "Cannot rotate a disabled API key.");
+        }
 
         String newRawSecret = RandomizerUtil.randomBase64(40);
 
-        apiKey.setPrevoiusKeySecretHash(apiKey.getKeySecretHash());
+        apiKey.setPreviousKeySecretHash(apiKey.getKeySecretHash());
         apiKey.setKeySecretHash(passwordEncoder.encode(newRawSecret));
         apiKey.setRotatedAt(LocalDateTime.now());
         apiKey.setGracePeriodExpiresAt(LocalDateTime.now().plusHours(24));
 
-        apiKeyRepository.save(apiKey);
+        apiKey = apiKeyRepository.save(apiKey);
 
         apiKeyCache.evict(apiKey.getKeyId());
+        apiKeyCache.put(apiKey.getKeyId(), toCacheEntry(apiKey));
 
-        return apiKeyMapper.toCreateResponse(apiKey);
+        return new ApiKeyCreateResponse(
+                apiKey.getId(),
+                apiKey.getKeyId(),
+                newRawSecret,
+                apiKey.getEnvironment()
+        );
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Optional<ApiKeyCacheEntry> findCacheEntryByKeyId(String keyId) {
+        return apiKeyRepository.findByKeyId(keyId).map(this::toCacheEntry);
+    }
+
+    private ApiKeyCacheEntry toCacheEntry(ApiKey apiKey) {
+        return new ApiKeyCacheEntry(
+                apiKey.getId(),
+                apiKey.getMerchant().getId(),
+                apiKey.getKeyId(),
+                apiKey.getKeySecretHash(),
+                apiKey.getPreviousKeySecretHash(),
+                apiKey.getEnvironment(),
+                apiKey.isEnabled(),
+                apiKey.getGracePeriodExpiresAt()
+        );
     }
 }
 

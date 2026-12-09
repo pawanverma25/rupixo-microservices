@@ -5,7 +5,11 @@ import jakarta.persistence.*;
 import lombok.*;
 
 @Entity
-@Table(name = "settlement_payment")@Builder
+@Table(
+        name = "settlement_payment",
+        uniqueConstraints = @UniqueConstraint(name = "uk_settlement_payment_payment_id", columnNames = "payment_id")
+)
+@Builder
 @Getter
 @Setter
 @AllArgsConstructor

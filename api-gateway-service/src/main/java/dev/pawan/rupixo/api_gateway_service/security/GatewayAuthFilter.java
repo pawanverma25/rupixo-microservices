@@ -39,9 +39,15 @@ public class GatewayAuthFilter extends OncePerRequestFilter {
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response,
                                     FilterChain filterChain) throws ServletException, IOException {
 
-        log.info("Incoming request: {}", request.getRequestURI());
+        String requestUri = request.getRequestURI();
+        log.info("Incoming request: {}", requestUri);
 
-        if (publicRouteMatcher.isPublic(request.getRequestURI())) {
+        if (isInternalPath(requestUri)) {
+            reject(response, HttpStatus.FORBIDDEN, "FORBIDDEN", "Internal endpoints are not accessible externally");
+            return;
+        }
+
+        if (publicRouteMatcher.isPublic(requestUri)) {
             filterChain.doFilter(new HeaderAugmentingRequestWrapper(request), response);
             return;
         }
@@ -51,8 +57,16 @@ public class GatewayAuthFilter extends OncePerRequestFilter {
         try {
             Map<String, String> identityHeaders = Map.of();
             if (authHeader != null && authHeader.startsWith(BASIC_PREFIX)) {
+                if (!isApiKeyAllowed(requestUri)) {
+                    reject(response, HttpStatus.FORBIDDEN, "FORBIDDEN", "API key authentication is not allowed for this route");
+                    return;
+                }
                 identityHeaders = apiKeyAuthHandler.authenticate(authHeader, response);
             } else if (authHeader != null && authHeader.startsWith(BEARER_PREFIX)) {
+                if (!isJwtAllowed(requestUri)) {
+                    reject(response, HttpStatus.FORBIDDEN, "FORBIDDEN", "JWT authentication is not allowed for this route");
+                    return;
+                }
                 identityHeaders = jwtAuthHandler.authenticate(authHeader.substring(BEARER_PREFIX.length()));
             } else {
                 reject(response, HttpStatus.UNAUTHORIZED, "UNAUTHORIZED", "Missing or invalid Authorization header");
@@ -73,6 +87,29 @@ public class GatewayAuthFilter extends OncePerRequestFilter {
             reject(response, HttpStatus.UNAUTHORIZED, "UNAUTHORIZED", "Invalid credentials");
         }
 
+    }
+
+    private boolean isApiKeyAllowed(String requestUri) {
+        if (publicRouteMatcher.isApiKeyProtected(requestUri)) {
+            return true;
+        }
+        return !publicRouteMatcher.isJwtProtected(requestUri) && !publicRouteMatcher.hasApiKeyRoutes();
+    }
+
+    private boolean isJwtAllowed(String requestUri) {
+        if (publicRouteMatcher.isJwtProtected(requestUri)) {
+            return true;
+        }
+        return !publicRouteMatcher.isApiKeyProtected(requestUri) && !publicRouteMatcher.hasJwtRoutes();
+    }
+
+    private boolean isInternalPath(String requestUri) {
+        if (requestUri == null) {
+            return false;
+        }
+        return requestUri.equals("/internal")
+                || requestUri.startsWith("/internal/")
+                || requestUri.contains("/internal/");
     }
 
     private void reject(HttpServletResponse response, HttpStatus status, String errorCode, String message)

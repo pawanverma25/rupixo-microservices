@@ -27,6 +27,7 @@ public class InternalVaultController {
     PaymentProcessorResponse charge(@RequestBody VaultChargeRequest request) {
         return vaultService.charge(
                 request.paymentId(),
+                request.merchantId(),
                 request.token(),
                 request.amount(),
                 request.methodDetails()

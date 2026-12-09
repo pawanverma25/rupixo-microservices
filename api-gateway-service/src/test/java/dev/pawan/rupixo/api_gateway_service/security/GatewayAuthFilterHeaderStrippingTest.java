@@ -118,4 +118,17 @@ class GatewayAuthFilterHeaderStrippingTest {
         filter.doFilter(request, response, chain);
         assertEquals(401, response.getStatus());
     }
+
+    @Test
+    void internalRouteIsBlockedWithForbidden() throws Exception {
+        MockHttpServletRequest request = new MockHttpServletRequest("GET", "/internal/api-keys/rzp_test_123");
+        request.addHeader("Authorization", "Bearer valid-jwt");
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        FilterChain chain = (req, res) -> {
+            throw new AssertionError("Should not reach downstream for /internal/**");
+        };
+
+        filter.doFilter(request, response, chain);
+        assertEquals(403, response.getStatus());
+    }
 }
