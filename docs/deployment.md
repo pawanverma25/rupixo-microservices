@@ -1,0 +1,140 @@
+# Local Setup, Deployment & Operations
+
+This guide covers running `rupixo-microservices` locally, deploying the containerized stack to Docker / Oracle Cloud Infrastructure (OCI Ampere A1 ARM64), environment variables, sandbox test values, and operational notes.
+
+---
+
+## 1. Local Development
+
+### Prerequisites
+- **JDK 25**
+- **Node.js 20+** (for `frontend/`)
+- **Docker & Docker Compose**
+- **GitHub Personal Access Token (`GITHUB_TOKEN`)** with read access to `https://github.com/pawanverma25/rupixo-config`
+
+### Step 1: Start Local Infrastructure
+```bash
+docker compose -f services.docker-compose.yaml up -d
+```
+This starts dedicated PostgreSQL 18 containers per service alongside Redis 7 and Confluent Kafka:
+- `postgres-merchant` (`localhost:5432`, `merchant_db`)
+- `postgres-operations` (`localhost:5433`, `operations_db`)
+- `postgres-payment` (`localhost:5434`, `payment_db`)
+- `postgres-vault` (`localhost:5435`, `vault_db`)
+
+Optionally start the local observability stack (Zipkin `:9411`, Prometheus `:9090`, Grafana `:3000`):
+```bash
+docker compose -f observablity/docker-compose.yml up -d
+```
+
+### Step 2: Build All Backend Modules
+Always run the Maven wrapper from the repository root so `common-lib` resolves from the reactor:
+```bash
+# Linux / macOS
+./mvnw -B clean package -DskipTests
+
+# Windows PowerShell
+.\mvnw.cmd -B clean package -DskipTests
+```
+
+### Step 3: Start Microservices in Order
+Export `GITHUB_TOKEN` (used by `config-service`), then start services in strict dependency order:
+1. `config-service` (`8888`)
+2. `eureka-service` (`8761`)
+3. `merchant-service` (`9010`), `vault-service` (`9040`), `payment-service` (`9030`), `operations-service` (`9020`)
+4. `api-gateway-service` (`8080`)
+
+### Step 4: Start the Next.js Frontend
+```bash
+cd frontend
+cp .env.example .env.local
+npm install
+npm run dev
+```
+Open [http://localhost:3000](http://localhost:3000) (note: if Grafana is also running on `:3000`, run Next.js on another port such as `npx next dev -p 3001`).
+
+---
+
+## 2. Containerized & OCI Ampere A1 Deployment (`docker-compose.prod.yml`)
+
+Every microservice has a multi-stage `Dockerfile` (`eclipse-temurin:25-jdk` build → `eclipse-temurin:25-jre` non-root `appuser` runtime, `/actuator/health` `HEALTHCHECK`, multi-arch `linux/amd64` + `linux/arm64`).
+
+> [!IMPORTANT]
+> Always build service Dockerfiles with the **repository root (`.`)** as the build context (e.g., `docker build -f payment-service/Dockerfile -t rupixo-payment-service .`) because services depend on `common-lib`.
+
+1. **Create `.env` from the template** and fill in strong secrets:
+   ```bash
+   cp .env.example .env
+   ```
+2. **Validate the Compose configuration**:
+   ```bash
+   docker compose -f docker-compose.prod.yml config --quiet
+   ```
+3. **Build and start the core stack** (Postgres with `postgres-init/init-databases.sql`, Redis, Kafka KRaft, Config, Eureka, 4 domain services, API Gateway):
+   ```bash
+   docker compose -f docker-compose.prod.yml up -d --build
+   ```
+4. **Optionally enable observability** (`zipkin`, `prometheus` using `observablity/prometheus.prod.yml`, `grafana`):
+   ```bash
+   docker compose -f docker-compose.prod.yml --profile monitoring up -d
+   ```
+
+### TLS Reverse Proxy (`Caddyfile.example`) & OCI Security
+- `docker-compose.prod.yml` binds `api-gateway-service` (`8080`), `eureka-service` (`8761`), and monitoring UIs (`3000`, `9090`, `9411`) to **`127.0.0.1` only**.
+- Use [Caddyfile.example](file:///d:/developement/SpringBoot/rupixo-microservices/Caddyfile.example) (or Nginx) to terminate HTTPS and reverse-proxy public traffic to `127.0.0.1:8080`.
+- On **Oracle Cloud Infrastructure (OCI) Free Tier (`VM.Standard.A1.Flex`, `linux/arm64`)**:
+  - Open ports `80`/`443` in both the **OCI VCN Security List** and the **VM OS firewall** (`iptables`/`ufw`).
+  - Access Grafana/Prometheus/Zipkin/Eureka securely over SSH port forwarding (e.g., `ssh -L 3000:127.0.0.1:3000 -L 9090:127.0.0.1:9090 -L 9411:127.0.0.1:9411 -L 8761:127.0.0.1:8761 ubuntu@<vm-ip>`).
+  - Consider adding a 4 GB swapfile on the OCI host as a safety net against JVM burst memory spikes.
+
+---
+
+## 3. Environment Variables Reference
+
+### Backend & Production Compose (`.env.example`)
+
+| Variable | Used By | Description |
+| :--- | :--- | :--- |
+| `GITHUB_TOKEN` | `config-service` | GitHub PAT with read access to `rupixo-config`. |
+| `SPRING_PROFILES_ACTIVE` | All services | Active Spring profile (`prod` in production Compose). |
+| `POSTGRES_DB` / `POSTGRES_USER` / `POSTGRES_PASSWORD` | `postgres` | Primary Postgres database name and credentials. |
+| `MERCHANT_DB_NAME` / `OPERATIONS_DB_NAME` / `PAYMENT_DB_NAME` / `VAULT_DB_NAME` | Domain services | Per-service database names (created by `postgres-init/init-databases.sql`). |
+| `REDIS_PASSWORD` | `redis`, services | Redis `--requirepass` authentication secret. |
+| `KAFKA_CLUSTER_ID` | `kafka` | KRaft cluster UUID (22-char base64). |
+| `JWT_SECRET_KEY` | `api-gateway-service`, `merchant-service`, `payment-service` | HMAC secret for signing/verifying JWTs. |
+| `VAULT_MASTER_KEY` | `vault-service`, `common-lib` | Base64-encoded AES-256 master key for DEK encryption. |
+| `WEBHOOK_SECRET_ENCRYPTION_KEY` | `merchant-service`, `operations-service`, `common-lib` | Base64-encoded AES-256 key for webhook secrets. |
+| `GRAFANA_ADMIN_USER` / `GRAFANA_ADMIN_PASSWORD` | `grafana` | Grafana admin credentials (`monitoring` profile). |
+
+### Frontend (`frontend/.env.example`)
+
+| Variable | Default | Description |
+| :--- | :--- | :--- |
+| `RUPIXO_GATEWAY_URL` | `http://localhost:8080` | Server-side BFF target URL for `api-gateway-service`. |
+| `RUPIXO_COOKIE_SECURE` | Auto-detected | Optional `"true"` / `"false"` override for the `rupixo_jwt` cookie `Secure` flag. |
+| `NEXT_PUBLIC_GRAFANA_URL` | `http://localhost:3000` | Grafana URL shown on `/dashboard/observability`. |
+| `NEXT_PUBLIC_PROMETHEUS_URL` | `http://localhost:9090` | Prometheus URL shown on `/dashboard/observability`. |
+| `NEXT_PUBLIC_ZIPKIN_URL` | `http://localhost:9411` | Zipkin URL shown on `/dashboard/observability`. |
+| `NEXT_PUBLIC_EUREKA_URL` | `http://localhost:8761` | Eureka URL shown on `/dashboard/observability`. |
+
+---
+
+## 4. Sandbox Test Values & Operational Notes
+
+### Sandbox Magic Values (Simulated Processors)
+- **Card (`vault-service` `CardPaymentProcessor`)**:
+  - PAN `4000000000003` → `CARD_DECLINED`
+  - PAN `4000000000002` → `CARD_EXPIRED`
+  - Any other valid Luhn PAN → `Pending` (`CARD_PROCESSOR_*`), auto-authorized & captured by `BankCallbackSimulator` (`5s`).
+- **UPI (`payment-service` `UPIPaymentProcessor`)**:
+  - `vpa: "fail@oksbi"` → `UPI_REJECTED`
+  - Any other VPA → `Pending` (`UPI_PROCESSOR_*`), resolved by `BankCallbackSimulator`.
+- **NetBanking (`payment-service` `NetBankingPaymentProcessor`)**:
+  - `BANK: "BANK_CODE_FAIL"` → `BANK_REJECTED`
+  - Any other bank code → `Pending` (`NBK_PROCESSOR_*`), resolved by `BankCallbackSimulator`.
+- **Webhook Test Receiver**: Use `POST /webhook/success` (`operations-service`, returns `204`) or the Next.js receiver at `/api/webhook-receiver` (supports `?secret=` HMAC verification).
+
+### Operational Notes
+- **External Config Repo**: Services import configuration from `config-service` (`https://github.com/pawanverma25/rupixo-config`). Ensure `GITHUB_TOKEN` is set and `prod` properties resolve Docker service names (`postgres`, `redis`, `kafka`, `eureka-service`) when running in Compose.
+- **Observability Directory (`observablity/`)**: Note the directory spelling `observablity/` in the repo. `observablity/grafana/provisioning/datasources/datasource.yml` auto-provisions Prometheus, while `observablity/grafana/provisioning/dashboards/` currently contains `dashboards.yml` without pre-built `.json` dashboard files.
+- **Gateway API Key Lookup**: `api-gateway-service`'s `ApiKeyLookupClient` targets `/internal/api-keys/{keyId}` on `merchant-service`; ensure `merchant-service` exposes or backs that internal lookup when using Basic API Key auth.
