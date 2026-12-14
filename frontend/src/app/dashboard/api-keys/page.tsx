@@ -7,6 +7,7 @@ import { rupixoApi, RupixoApiError } from "@/lib/gateway-client";
 import { formatDateTime } from "@/lib/format";
 import type { ApiKeyCreateResponse, ApiKeyResponse, Environment } from "@/lib/types";
 import { StatusBadge } from "@/components/StatusBadge";
+import { ConfirmDialog } from "@/components/ConfirmDialog";
 
 export default function ApiKeysPage() {
   const { gatewayOptions, workspace, setActiveApiKey, setAuthMode } = useAuth();
@@ -17,6 +18,11 @@ export default function ApiKeysPage() {
   const [revealedSecret, setRevealedSecret] = useState<ApiKeyCreateResponse | null>(null);
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [pendingAction, setPendingAction] = useState<{
+    type: "rotate" | "revoke";
+    key: ApiKeyResponse;
+  } | null>(null);
+  const [confirmBusy, setConfirmBusy] = useState(false);
 
   const fetchKeys = useCallback(async () => {
     try {
@@ -263,7 +269,7 @@ export default function ApiKeysPage() {
                       <td className="px-4 py-3 text-right space-x-2">
                         <button
                           type="button"
-                          onClick={() => void handleRotate(k.id)}
+                          onClick={() => setPendingAction({ type: "rotate", key: k })}
                           disabled={!k.enabled}
                           className="inline-flex items-center gap-1 px-2 py-1 rounded border border-zinc-800 text-zinc-300 hover:bg-zinc-800 disabled:opacity-40"
                           title="Rotate secret"
@@ -273,7 +279,7 @@ export default function ApiKeysPage() {
                         </button>
                         <button
                           type="button"
-                          onClick={() => void handleRevoke(k.id)}
+                          onClick={() => setPendingAction({ type: "revoke", key: k })}
                           disabled={!k.enabled}
                           className="inline-flex items-center gap-1 px-2 py-1 rounded border border-rose-500/30 text-rose-300 hover:bg-rose-500/10 disabled:opacity-40"
                           title="Revoke key"
@@ -290,6 +296,38 @@ export default function ApiKeysPage() {
           </table>
         </div>
       </div>
+
+      <ConfirmDialog
+        open={Boolean(pendingAction)}
+        tone={pendingAction?.type === "revoke" ? "danger" : "warning"}
+        title={
+          pendingAction?.type === "revoke"
+            ? `Revoke ${pendingAction.key.environment} API Key?`
+            : `Rotate ${pendingAction?.key.environment ?? ""} API Key Secret?`
+        }
+        description={
+          pendingAction?.type === "revoke"
+            ? `Key ${pendingAction.key.keyId} will immediately stop authenticating requests. Existing integrations using this key will fail.`
+            : `Generating a new secret for ${pendingAction?.key.keyId ?? ""} immediately invalidates its current secret.`
+        }
+        confirmLabel={pendingAction?.type === "revoke" ? "Revoke Key" : "Rotate Secret"}
+        loading={confirmBusy}
+        onCancel={() => setPendingAction(null)}
+        onConfirm={async () => {
+          if (!pendingAction) return;
+          setConfirmBusy(true);
+          try {
+            if (pendingAction.type === "rotate") {
+              await handleRotate(pendingAction.key.id);
+            } else {
+              await handleRevoke(pendingAction.key.id);
+            }
+          } finally {
+            setConfirmBusy(false);
+            setPendingAction(null);
+          }
+        }}
+      />
     </div>
   );
 }

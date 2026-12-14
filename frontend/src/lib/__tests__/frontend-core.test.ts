@@ -26,6 +26,7 @@ import {
   sanitizeObservabilityUrl,
   saveObservabilityOverrides,
 } from "../observability.ts";
+import { buildCheckoutPath, parseCheckoutLinkInput } from "../portal-routing.ts";
 import type { MerchantWorkspaceState } from "../workspace-store.ts";
 import type { ReceivedWebhookEvent } from "../types.ts";
 
@@ -791,4 +792,37 @@ test("observability localStorage helpers save, load, sanitize, dispatch events, 
       (globalThis as { window?: unknown }).window = originalWindow;
     }
   }
+});
+
+test("parseCheckoutLinkInput and buildCheckoutPath validate checkout links cleanly", () => {
+  const validUuid = "489f8a0f-36bd-40b9-9ebf-b09c6e19c248";
+
+  const fullUrl = parseCheckoutLinkInput(
+    `https://rupixo.vercel.app/checkout/${validUuid}?token=tok_abc.123`
+  );
+  assert.equal(fullUrl.ok, true);
+  if (fullUrl.ok) {
+    assert.equal(fullUrl.orderId, validUuid);
+    assert.equal(fullUrl.token, "tok_abc.123");
+    assert.equal(fullUrl.path, `/checkout/${validUuid}?token=tok_abc.123`);
+  }
+
+  const relativePath = parseCheckoutLinkInput(`/checkout/${validUuid}?token=sig_xyz`);
+  assert.equal(relativePath.ok, true);
+  if (relativePath.ok) {
+    assert.equal(relativePath.path, `/checkout/${validUuid}?token=sig_xyz`);
+  }
+
+  assert.equal(parseCheckoutLinkInput("").ok, false);
+  assert.equal(parseCheckoutLinkInput(`https://rupixo.vercel.app/dashboard?token=abc`).ok, false);
+  assert.equal(parseCheckoutLinkInput(`/checkout/not-a-uuid?token=abc`).ok, false);
+  assert.equal(parseCheckoutLinkInput(`/checkout/${validUuid}`).ok, false);
+
+  const manual = buildCheckoutPath(`  ${validUuid} `, " tok_999 ");
+  assert.equal(manual.ok, true);
+  if (manual.ok) {
+    assert.equal(manual.path, `/checkout/${validUuid}?token=tok_999`);
+  }
+  assert.equal(buildCheckoutPath("invalid", "tok_999").ok, false);
+  assert.equal(buildCheckoutPath(validUuid, "   ").ok, false);
 });

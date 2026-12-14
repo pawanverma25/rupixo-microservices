@@ -529,7 +529,7 @@ export default function OrdersPage() {
             {/* Public Checkout Link Box */}
             {checkoutSession && (
               <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/5 p-4 space-y-2.5">
-                <div className="flex items-center justify-between">
+                <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-mono uppercase tracking-wider text-emerald-400">
                     Shareable Hosted Checkout URL
                   </span>
@@ -537,9 +537,9 @@ export default function OrdersPage() {
                     href={checkoutSession.checkoutPath}
                     target="_blank"
                     rel="noreferrer"
-                    className="inline-flex items-center gap-1 text-xs font-mono text-indigo-400 hover:text-indigo-300"
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-emerald-600 hover:bg-emerald-500 text-xs font-medium text-white transition"
                   >
-                    Open in New Tab
+                    Open as Customer
                     <ExternalLink className="w-3 h-3" />
                   </a>
                 </div>

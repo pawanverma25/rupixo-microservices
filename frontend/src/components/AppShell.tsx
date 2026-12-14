@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
@@ -8,7 +8,6 @@ import {
   Banknote,
   CreditCard,
   ExternalLink,
-  Gauge,
   KeyRound,
   LayoutDashboard,
   Lock,
@@ -25,13 +24,6 @@ import {
 import { useAuth } from "@/components/AuthContext";
 import { SlideOverDrawer } from "@/components/SlideOverDrawer";
 import { JsonViewer } from "@/components/JsonViewer";
-import {
-  getDefaultObservabilityLinks,
-  loadObservabilityLinks,
-  OBSERVABILITY_SERVICES,
-  OBSERVABILITY_UPDATED_EVENT,
-  type ObservabilityLinks,
-} from "@/lib/observability";
 
 const NAV_ITEMS = [
   { href: "/dashboard", label: "Overview", icon: LayoutDashboard },
@@ -42,7 +34,6 @@ const NAV_ITEMS = [
   { href: "/dashboard/settlements", label: "Settlements", icon: Banknote },
   { href: "/dashboard/webhooks", label: "Webhooks & DLQ", icon: Webhook },
   { href: "/dashboard/api-keys", label: "API Keys", icon: KeyRound },
-  { href: "/dashboard/observability", label: "Observability", icon: Gauge },
   { href: "/dashboard/settings", label: "Merchant & KYC", icon: Settings },
   { href: "/dashboard/playground", label: "API Inspector", icon: Terminal },
 ];
@@ -53,27 +44,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const { user, health, refreshHealth, logout, workspace, setAuthMode } = useAuth();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [inspectorOpen, setInspectorOpen] = useState(false);
-  const [obsLinks, setObsLinks] = useState<ObservabilityLinks>(() =>
-    getDefaultObservabilityLinks()
-  );
-
-  useEffect(() => {
-    let active = true;
-    const syncLinks = () => {
-      if (active) {
-        setObsLinks(loadObservabilityLinks());
-      }
-    };
-    const timer = window.setTimeout(syncLinks, 0);
-    window.addEventListener(OBSERVABILITY_UPDATED_EVENT, syncLinks);
-    window.addEventListener("storage", syncLinks);
-    return () => {
-      active = false;
-      window.clearTimeout(timer);
-      window.removeEventListener(OBSERVABILITY_UPDATED_EVENT, syncLinks);
-      window.removeEventListener("storage", syncLinks);
-    };
-  }, []);
 
   const handleLogout = async () => {
     await logout();
@@ -136,35 +106,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       </nav>
 
       <div className="p-4 border-t border-zinc-800/80 space-y-3">
-        <div className="rounded-lg bg-[#111115] border border-zinc-800/80 p-2.5 space-y-2">
-          <div className="flex items-center justify-between">
-            <span className="font-mono text-[10px] text-zinc-400 uppercase tracking-wider">
-              Observability
-            </span>
-            <Link
-              href="/dashboard/observability"
-              onClick={() => setMobileOpen(false)}
-              className="text-[10px] font-mono text-indigo-400 hover:text-indigo-300 transition"
-            >
-              Configure
-            </Link>
-          </div>
-          <div className="grid grid-cols-2 gap-1.5">
-            {OBSERVABILITY_SERVICES.map((service) => (
-              <a
-                key={service.id}
-                href={obsLinks[service.id]}
-                target="_blank"
-                rel="noopener noreferrer"
-                title={`${service.name} (${obsLinks[service.id]})`}
-                className="flex items-center justify-between gap-1 px-2 py-1 rounded bg-zinc-900/80 hover:bg-zinc-800 border border-zinc-800/80 text-[11px] font-mono text-zinc-300 hover:text-zinc-100 transition"
-              >
-                <span className="truncate">{service.shortLabel}</span>
-                <ExternalLink className="w-2.5 h-2.5 text-zinc-500 shrink-0" />
-              </a>
-            ))}
-          </div>
-        </div>
+        <Link
+          href="/pay"
+          target="_blank"
+          rel="noopener noreferrer"
+          onClick={() => setMobileOpen(false)}
+          className="flex items-center justify-between px-3 py-2 rounded-lg bg-[#111115] hover:bg-zinc-900 border border-zinc-800/80 text-xs font-medium text-zinc-300 hover:text-zinc-100 transition"
+        >
+          <span>Customer Pay Portal</span>
+          <ExternalLink className="w-3.5 h-3.5 text-emerald-400" />
+        </Link>
 
         <div className="rounded-lg bg-[#111115] border border-zinc-800/80 p-3 text-xs space-y-1.5">
           <div className="flex items-center justify-between">
@@ -245,6 +196,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <Menu className="w-5 h-5" />
             </button>
             <div className="hidden sm:flex items-center gap-2 text-xs text-zinc-400">
+              <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-indigo-500/15 text-indigo-300 border border-indigo-500/30">
+                MERCHANT PORTAL
+              </span>
               <Activity className="w-3.5 h-3.5 text-indigo-400" />
               <span>BFF Proxy:</span>
               <code className="font-mono text-zinc-300 bg-zinc-900 border border-zinc-800 px-1.5 py-0.5 rounded">

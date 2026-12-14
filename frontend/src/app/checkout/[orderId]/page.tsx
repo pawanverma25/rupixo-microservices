@@ -1,8 +1,17 @@
 "use client";
 
 import React, { Suspense, useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 import { useParams, useSearchParams } from "next/navigation";
-import { AlertCircle, CheckCircle2, Clock, Loader2, RefreshCw, ShieldCheck } from "lucide-react";
+import {
+  AlertCircle,
+  ArrowLeft,
+  CheckCircle2,
+  Clock,
+  Loader2,
+  RefreshCw,
+  ShieldCheck,
+} from "lucide-react";
 import { rupixoApi, RupixoApiError } from "@/lib/gateway-client";
 import type { CheckoutOrderResponse, PaymentResponse } from "@/lib/types";
 import { CheckoutWidget } from "@/components/CheckoutWidget";
@@ -22,7 +31,7 @@ function HostedCheckoutInner() {
 
   const fetchOrder = useCallback(async () => {
     if (!orderId || !token) {
-      setError("Invalid checkout link. Both orderId and signed token are required.");
+      setError("Invalid or incomplete checkout link. Please request a fresh link from the merchant.");
       setLoading(false);
       return;
     }
@@ -35,9 +44,9 @@ function HostedCheckoutInner() {
       setError(null);
     } catch (err) {
       if (err instanceof RupixoApiError) {
-        setError(`${err.errorCode}: ${err.errorDescription}`);
+        setError(err.errorDescription || "This checkout link is invalid or expired.");
       } else {
-        setError("Failed to load checkout session.");
+        setError("Unable to reach the payment service right now. Please try again.");
       }
     } finally {
       setLoading(false);
@@ -49,7 +58,7 @@ function HostedCheckoutInner() {
     async function init() {
       if (!orderId || !token) {
         if (active) {
-          setError("Invalid checkout link. Both orderId and signed token are required.");
+          setError("Invalid or incomplete checkout link. Please request a fresh link from the merchant.");
           setLoading(false);
         }
         return;
@@ -65,9 +74,9 @@ function HostedCheckoutInner() {
       } catch (err) {
         if (!active) return;
         if (err instanceof RupixoApiError) {
-          setError(`${err.errorCode}: ${err.errorDescription}`);
+          setError(err.errorDescription || "This checkout link is invalid or expired.");
         } else {
-          setError("Failed to load checkout session.");
+          setError("Unable to reach the payment service right now. Please try again.");
         }
       } finally {
         if (active) setLoading(false);
@@ -94,98 +103,135 @@ function HostedCheckoutInner() {
   }, [latestPayment, fetchOrder]);
 
   return (
-    <div className="min-h-screen bg-[#09090b] text-zinc-100 flex flex-col items-center justify-center p-4 sm:p-6">
-      <div className="w-full max-w-lg space-y-5">
-        <div className="flex items-center justify-between px-1">
+    <div className="min-h-screen bg-slate-50 text-slate-900 flex flex-col">
+      <header className="border-b border-slate-200 bg-white">
+        <div className="max-w-lg mx-auto px-4 sm:px-6 h-14 flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <div className="w-7 h-7 rounded-lg bg-gradient-to-br from-indigo-500 to-violet-600 flex items-center justify-center font-mono font-bold text-xs text-white">
+            <div className="w-7 h-7 rounded-lg bg-indigo-600 flex items-center justify-center font-mono font-bold text-xs text-white">
               R
             </div>
-            <span className="text-sm font-semibold text-zinc-100">Rupixo Checkout</span>
+            <span className="text-sm font-semibold text-slate-900">Rupixo Checkout</span>
           </div>
-          <span className="inline-flex items-center gap-1.5 text-[11px] font-mono text-emerald-400">
+          <span className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 rounded-full">
             <ShieldCheck className="w-3.5 h-3.5" />
-            Verified Link
+            Secure Checkout
           </span>
         </div>
+      </header>
 
-        {loading ? (
-          <div className="rounded-2xl border border-zinc-800 bg-[#111115] p-12 flex flex-col items-center justify-center gap-3">
-            <Loader2 className="w-6 h-6 animate-spin text-indigo-400" />
-            <p className="text-xs font-mono text-zinc-400">Verifying checkout session...</p>
-          </div>
-        ) : error ? (
-          <div className="rounded-2xl border border-rose-500/30 bg-[#111115] p-6 space-y-3">
-            <div className="flex items-center gap-2 text-rose-400">
-              <AlertCircle className="w-5 h-5" />
-              <h1 className="text-sm font-semibold">Checkout Unavailable</h1>
+      <main className="flex-1 flex flex-col items-center justify-center p-4 sm:p-6">
+        <div className="w-full max-w-lg space-y-4">
+          {loading ? (
+            <div className="rounded-2xl border border-slate-200 bg-white p-12 shadow-sm flex flex-col items-center justify-center gap-3">
+              <Loader2 className="w-6 h-6 animate-spin text-indigo-600" />
+              <p className="text-xs text-slate-500">Preparing your checkout session...</p>
             </div>
-            <p className="text-xs font-mono text-zinc-300">{error}</p>
-          </div>
-        ) : order ? (
-          <div className="rounded-2xl border border-zinc-800 bg-[#0d0d11] p-5 sm:p-6 space-y-5 shadow-2xl">
-            {order.status === "PAID" ? (
-              <div className="py-6 text-center space-y-3">
-                <div className="w-12 h-12 rounded-full bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center mx-auto text-emerald-400">
-                  <CheckCircle2 className="w-6 h-6" />
-                </div>
-                <h2 className="text-lg font-semibold text-zinc-50">Payment Complete</h2>
-                <p className="text-sm font-mono text-zinc-300">
-                  {formatMoney(order.amount.amountUnits, order.amount.currency)}
-                </p>
-                <div className="flex items-center justify-center gap-2">
-                  <StatusBadge status={order.status} />
-                  {latestPayment && <StatusBadge status={latestPayment.status} />}
-                </div>
-                <p className="text-xs font-mono text-zinc-500">Order {order.orderId}</p>
+          ) : error ? (
+            <div className="rounded-2xl border border-rose-200 bg-white p-6 shadow-sm space-y-4">
+              <div className="flex items-center gap-2 text-rose-600">
+                <AlertCircle className="w-5 h-5" />
+                <h1 className="text-sm font-semibold">Checkout Unavailable</h1>
               </div>
-            ) : (
-              <>
-                <CheckoutWidget
-                  order={{
-                    id: order.orderId,
-                    amount: order.amount,
-                    receipt: order.receipt,
-                    status: order.status,
-                    expiresAt: order.expiresAt,
-                  }}
-                  mode="public"
-                  checkoutToken={token}
-                  onPaymentResult={(p) => {
-                    setLatestPayment(p);
-                    void fetchOrder();
-                  }}
-                />
-
-                {latestPayment && (
-                  <div className="rounded-xl border border-zinc-800 bg-[#111115] p-3.5 flex items-center justify-between gap-3 text-xs">
-                    <div className="space-y-0.5">
-                      <div className="font-mono text-zinc-300">
-                        Attempt: {latestPayment.id.slice(0, 12)}... ({latestPayment.method})
-                      </div>
-                      <div className="font-mono text-[11px] text-zinc-500 flex items-center gap-1">
-                        <Clock className="w-3 h-3" />
-                        {formatDateTime(latestPayment.createdAt)}
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <StatusBadge status={latestPayment.status} />
-                      <button
-                        type="button"
-                        onClick={() => void fetchOrder()}
-                        className="p-1.5 rounded-md border border-zinc-800 text-zinc-400 hover:text-zinc-100"
-                        title="Refresh payment status"
-                      >
-                        <RefreshCw className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
+              <p className="text-sm text-slate-600">{error}</p>
+              <Link
+                href="/pay"
+                className="inline-flex items-center gap-1.5 text-xs font-medium text-indigo-600 hover:text-indigo-700"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" />
+                Try another payment link
+              </Link>
+            </div>
+          ) : order ? (
+            <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 space-y-5 shadow-sm">
+              {order.status === "PAID" ? (
+                <div className="py-6 text-center space-y-4">
+                  <div className="w-12 h-12 rounded-full bg-emerald-50 border border-emerald-200 flex items-center justify-center mx-auto text-emerald-600">
+                    <CheckCircle2 className="w-6 h-6" />
                   </div>
-                )}
-              </>
-            )}
-          </div>
-        ) : null}
-      </div>
+                  <div className="space-y-1">
+                    <h2 className="text-lg font-semibold text-slate-900">Payment Successful</h2>
+                    <p className="text-2xl font-semibold text-slate-900">
+                      {formatMoney(order.amount.amountUnits, order.amount.currency)}
+                    </p>
+                  </div>
+                  <div className="flex items-center justify-center gap-2">
+                    <StatusBadge status={order.status} variant="light" />
+                    {latestPayment && <StatusBadge status={latestPayment.status} variant="light" />}
+                  </div>
+                  <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 text-xs text-slate-600 space-y-1 text-left">
+                    {order.receipt && (
+                      <div className="flex justify-between">
+                        <span className="text-slate-500">Receipt</span>
+                        <span className="font-mono font-medium text-slate-800">{order.receipt}</span>
+                      </div>
+                    )}
+                    <div className="flex justify-between">
+                      <span className="text-slate-500">Reference</span>
+                      <span className="font-mono text-slate-700">{order.orderId.slice(0, 12)}...</span>
+                    </div>
+                    {latestPayment && (
+                      <div className="flex justify-between">
+                        <span className="text-slate-500">Method</span>
+                        <span className="font-medium text-slate-800">{latestPayment.method}</span>
+                      </div>
+                    )}
+                  </div>
+                  <Link
+                    href="/pay"
+                    className="inline-flex items-center gap-1.5 text-xs font-medium text-indigo-600 hover:text-indigo-700 pt-1"
+                  >
+                    <ArrowLeft className="w-3.5 h-3.5" />
+                    Pay Another Order
+                  </Link>
+                </div>
+              ) : (
+                <>
+                  <CheckoutWidget
+                    order={{
+                      id: order.orderId,
+                      amount: order.amount,
+                      receipt: order.receipt,
+                      status: order.status,
+                      expiresAt: order.expiresAt,
+                    }}
+                    mode="public"
+                    checkoutToken={token}
+                    onPaymentResult={(p) => {
+                      setLatestPayment(p);
+                      void fetchOrder();
+                    }}
+                  />
+
+                  {latestPayment && (
+                    <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 flex items-center justify-between gap-3 text-xs">
+                      <div className="space-y-0.5">
+                        <div className="font-medium text-slate-700">
+                          Latest Payment Attempt ({latestPayment.method})
+                        </div>
+                        <div className="text-[11px] text-slate-500 flex items-center gap-1">
+                          <Clock className="w-3 h-3" />
+                          {formatDateTime(latestPayment.createdAt)}
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <StatusBadge status={latestPayment.status} variant="light" />
+                        <button
+                          type="button"
+                          onClick={() => void fetchOrder()}
+                          className="p-1.5 rounded-md border border-slate-200 bg-white text-slate-500 hover:text-slate-900"
+                          title="Refresh payment status"
+                        >
+                          <RefreshCw className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
+          ) : null}
+        </div>
+      </main>
     </div>
   );
 }
@@ -194,8 +240,8 @@ export default function HostedCheckoutPage() {
   return (
     <Suspense
       fallback={
-        <div className="min-h-screen bg-[#09090b] flex items-center justify-center">
-          <Loader2 className="w-6 h-6 animate-spin text-indigo-400" />
+        <div className="min-h-screen bg-slate-50 flex items-center justify-center">
+          <Loader2 className="w-6 h-6 animate-spin text-indigo-600" />
         </div>
       }
     >

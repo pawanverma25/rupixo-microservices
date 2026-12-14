@@ -2,7 +2,7 @@
 
 import React from "react";
 
-const TONE_MAP: Record<string, string> = {
+const DARK_TONE_MAP: Record<string, string> = {
   // Positive / Terminal Success
   PAID: "bg-emerald-500/10 text-emerald-400 border-emerald-500/25",
   CAPTURED: "bg-emerald-500/10 text-emerald-400 border-emerald-500/25",
@@ -38,9 +38,53 @@ const TONE_MAP: Record<string, string> = {
   REVOKED: "bg-rose-500/10 text-rose-400 border-rose-500/25",
 };
 
-export function StatusBadge({ status }: { status: string }) {
+const LIGHT_TONE_MAP: Record<string, string> = {
+  PAID: "bg-emerald-50 text-emerald-700 border-emerald-200",
+  CAPTURED: "bg-emerald-50 text-emerald-700 border-emerald-200",
+  SETTLED: "bg-teal-50 text-teal-700 border-teal-200",
+  PROCESSED: "bg-emerald-50 text-emerald-700 border-emerald-200",
+  ACTIVE: "bg-emerald-50 text-emerald-700 border-emerald-200",
+  DELIVERED: "bg-emerald-50 text-emerald-700 border-emerald-200",
+  LIVE: "bg-emerald-50 text-emerald-700 border-emerald-200",
+
+  CREATED: "bg-slate-100 text-slate-700 border-slate-200",
+  INITIATED: "bg-slate-100 text-slate-700 border-slate-200",
+  ATTEMPTED: "bg-amber-50 text-amber-700 border-amber-200",
+  AUTHORIZING: "bg-amber-50 text-amber-700 border-amber-200",
+  AUTHORIZED: "bg-indigo-50 text-indigo-700 border-indigo-200",
+  CAPTURING: "bg-indigo-50 text-indigo-700 border-indigo-200",
+  PENDING: "bg-amber-50 text-amber-700 border-amber-200",
+  PROCESSING: "bg-indigo-50 text-indigo-700 border-indigo-200",
+  TRANSFER_PENDING: "bg-amber-50 text-amber-700 border-amber-200",
+  PENDING_KYC: "bg-amber-50 text-amber-700 border-amber-200",
+  TEST: "bg-sky-50 text-sky-700 border-sky-200",
+
+  REFUNDED: "bg-violet-50 text-violet-700 border-violet-200",
+  PARTIALLY_REFUNDED: "bg-purple-50 text-purple-700 border-purple-200",
+
+  FAILED: "bg-rose-50 text-rose-700 border-rose-200",
+  CANCELLED: "bg-slate-100 text-slate-500 border-slate-200",
+  SUSPENDED: "bg-rose-50 text-rose-700 border-rose-200",
+  AUTH_EXPIRED: "bg-rose-50 text-rose-700 border-rose-200",
+  DEAD: "bg-rose-50 text-rose-700 border-rose-200",
+  REVOKED: "bg-rose-50 text-rose-700 border-rose-200",
+};
+
+export function StatusBadge({
+  status,
+  variant = "dark",
+}: {
+  status: string;
+  variant?: "dark" | "light";
+}) {
   const key = status.toUpperCase();
-  const cls = TONE_MAP[key] ?? "bg-zinc-500/10 text-zinc-300 border-zinc-700/60";
+  const map = variant === "light" ? LIGHT_TONE_MAP : DARK_TONE_MAP;
+  const fallback =
+    variant === "light"
+      ? "bg-slate-100 text-slate-700 border-slate-200"
+      : "bg-zinc-500/10 text-zinc-300 border-zinc-700/60";
+  const cls = map[key] ?? fallback;
+
   return (
     <span
       className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md font-mono text-[11px] font-medium border tracking-tight ${cls}`}

@@ -23,6 +23,7 @@ import type {
 import { StatusBadge } from "@/components/StatusBadge";
 import { SlideOverDrawer } from "@/components/SlideOverDrawer";
 import { JsonViewer } from "@/components/JsonViewer";
+import { ConfirmDialog } from "@/components/ConfirmDialog";
 
 type WebhookTab = "endpoints" | "deliveries" | "dlq" | "receiver";
 
@@ -50,6 +51,7 @@ export default function WebhooksPage() {
   // Inspector
   const [inspected, setInspected] = useState<{ title: string; data: unknown } | null>(null);
   const [replayingId, setReplayingId] = useState<string | null>(null);
+  const [confirmReplayId, setConfirmReplayId] = useState<string | null>(null);
 
   const fetchAll = useCallback(async () => {
     const opts = gatewayOptions();
@@ -402,7 +404,7 @@ export default function WebhooksPage() {
                   disabled={replayingId === ev.id}
                   onClick={(e) => {
                     e.stopPropagation();
-                    void handleReplayDlq(ev.id);
+                    setConfirmReplayId(ev.id);
                   }}
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-xs font-medium text-white shrink-0"
                 >
@@ -498,6 +500,25 @@ export default function WebhooksPage() {
           </button>
         </form>
       </SlideOverDrawer>
+
+      <ConfirmDialog
+        open={Boolean(confirmReplayId)}
+        tone="warning"
+        title="Replay Dead-Letter Webhook Event?"
+        description={`Re-dispatch DLQ event ${confirmReplayId ? `${confirmReplayId.slice(0, 8)}...` : ""} to its configured merchant webhook endpoint now.`}
+        confirmLabel="Replay Event"
+        loading={Boolean(replayingId)}
+        onCancel={() => setConfirmReplayId(null)}
+        onConfirm={async () => {
+          if (!confirmReplayId) return;
+          const targetId = confirmReplayId;
+          try {
+            await handleReplayDlq(targetId);
+          } finally {
+            setConfirmReplayId(null);
+          }
+        }}
+      />
 
       <SlideOverDrawer
         open={Boolean(inspected)}

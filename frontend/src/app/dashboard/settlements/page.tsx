@@ -9,12 +9,14 @@ import type { SettlementResponse } from "@/lib/types";
 import { StatusBadge } from "@/components/StatusBadge";
 import { SlideOverDrawer } from "@/components/SlideOverDrawer";
 import { JsonViewer } from "@/components/JsonViewer";
+import { ConfirmDialog } from "@/components/ConfirmDialog";
 
 export default function SettlementsPage() {
   const { gatewayOptions } = useAuth();
   const [settlements, setSettlements] = useState<SettlementResponse[]>([]);
   const [loading, setLoading] = useState(true);
   const [triggering, setTriggering] = useState(false);
+  const [confirmTriggerOpen, setConfirmTriggerOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [selected, setSelected] = useState<SettlementResponse | null>(null);
 
@@ -118,7 +120,7 @@ export default function SettlementsPage() {
           </button>
           <button
             type="button"
-            onClick={() => void handleTriggerSandbox()}
+            onClick={() => setConfirmTriggerOpen(true)}
             disabled={triggering}
             className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-xs font-medium text-white transition"
           >
@@ -131,6 +133,23 @@ export default function SettlementsPage() {
           </button>
         </div>
       </div>
+
+      <ConfirmDialog
+        open={confirmTriggerOpen}
+        tone="warning"
+        title="Trigger Sandbox Settlement Batch?"
+        description="This immediately batches all eligible captured payments into a settlement payout run and deducts platform fee + GST."
+        confirmLabel="Trigger Settlement"
+        loading={triggering}
+        onCancel={() => setConfirmTriggerOpen(false)}
+        onConfirm={async () => {
+          try {
+            await handleTriggerSandbox();
+          } finally {
+            setConfirmTriggerOpen(false);
+          }
+        }}
+      />
 
       {error && (
         <div className="rounded-lg border border-rose-500/30 bg-rose-500/10 px-4 py-2.5 text-xs font-mono text-rose-300">

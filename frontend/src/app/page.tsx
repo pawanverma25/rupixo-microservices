@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ArrowRight, Lock, ShieldCheck, Terminal, Webhook, Zap } from "lucide-react";
+import { ArrowRight, Building2, CreditCard, Lock, ShieldCheck, Terminal, Webhook, Zap } from "lucide-react";
 
 export default function HomePage() {
   return (
@@ -12,11 +12,17 @@ export default function HomePage() {
             </div>
             <span className="font-semibold tracking-tight text-zinc-100">Rupixo</span>
             <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-zinc-900 border border-zinc-800 text-zinc-400">
-              GATEWAY
+              PAYMENTS
             </span>
           </div>
 
           <div className="flex items-center gap-3">
+            <Link
+              href="/pay"
+              className="text-sm text-zinc-400 hover:text-zinc-100 px-3 py-1.5 transition"
+            >
+              Customer Pay
+            </Link>
             <Link
               href="/login"
               className="text-sm text-zinc-400 hover:text-zinc-100 px-3 py-1.5 transition"
@@ -34,34 +40,81 @@ export default function HomePage() {
         </div>
       </header>
 
-      <main className="flex-1 max-w-6xl mx-auto px-6 py-20 w-full space-y-20">
-        <section className="max-w-3xl space-y-6">
+      <main className="flex-1 max-w-6xl mx-auto px-6 py-16 sm:py-20 w-full space-y-16">
+        <section className="max-w-3xl space-y-5">
           <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-indigo-500/10 border border-indigo-500/25 text-xs font-mono text-indigo-300">
             <Zap className="w-3.5 h-3.5" />
-            <span>Spring Boot 4 · Kafka Outbox · PCI AES-GCM Vault</span>
+            <span>Hosted Checkout · Card Vault · Automated Settlements</span>
           </div>
           <h1 className="text-4xl sm:text-5xl font-semibold tracking-tight text-zinc-50 leading-[1.1]">
-            Developer-first payment infrastructure & command center.
+            Payment infrastructure built for merchants and seamless customer checkouts.
           </h1>
           <p className="text-base sm:text-lg text-zinc-400 leading-relaxed">
-            Orchestrate orders, hosted checkout links, tokenized cards, UPI/NetBanking
-            rails, state-machine payment transitions, T+1 settlements, and HMAC-signed
-            webhooks from a single dark-first console.
+            Accept Card, UPI, and NetBanking payments with signed checkout links, tokenized card
+            storage, real-time state telemetry, T+1 payouts, and HMAC-verified webhooks.
           </p>
-          <div className="flex flex-wrap items-center gap-3 pt-2">
-            <Link
-              href="/signup"
-              className="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-medium inline-flex items-center gap-2 transition"
-            >
-              Create Sandbox Merchant
-              <ArrowRight className="w-4 h-4" />
-            </Link>
-            <Link
-              href="/login"
-              className="px-5 py-2.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-200 text-sm font-medium transition"
-            >
-              Sign in to Console
-            </Link>
+        </section>
+
+        {/* 2 Public Entry Portals */}
+        <section className="grid grid-cols-1 md:grid-cols-2 gap-5">
+          <div className="rounded-2xl border border-indigo-500/30 bg-[#111115] p-6 flex flex-col justify-between gap-6">
+            <div className="space-y-3">
+              <div className="flex items-center justify-between">
+                <div className="w-10 h-10 rounded-xl bg-indigo-500/15 border border-indigo-500/30 flex items-center justify-center text-indigo-400">
+                  <Building2 className="w-5 h-5" />
+                </div>
+                <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-indigo-500/10 border border-indigo-500/25 text-indigo-300">
+                  BUSINESS &amp; DEVELOPERS
+                </span>
+              </div>
+              <h2 className="text-xl font-semibold text-zinc-50">Merchant Console</h2>
+              <p className="text-sm text-zinc-400 leading-relaxed">
+                Create orders, issue hosted payment links, manage API keys, review settlements, and
+                inspect webhooks &amp; dead-letter replays.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-3">
+              <Link
+                href="/signup"
+                className="px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-medium inline-flex items-center gap-2 transition"
+              >
+                Create Sandbox Merchant
+                <ArrowRight className="w-4 h-4" />
+              </Link>
+              <Link
+                href="/login"
+                className="px-4 py-2.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-200 text-sm font-medium transition"
+              >
+                Sign in
+              </Link>
+            </div>
+          </div>
+
+          <div className="rounded-2xl border border-emerald-500/25 bg-[#111115] p-6 flex flex-col justify-between gap-6">
+            <div className="space-y-3">
+              <div className="flex items-center justify-between">
+                <div className="w-10 h-10 rounded-xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-400">
+                  <CreditCard className="w-5 h-5" />
+                </div>
+                <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-emerald-500/10 border border-emerald-500/25 text-emerald-300">
+                  PUBLIC PAYER PORTAL
+                </span>
+              </div>
+              <h2 className="text-xl font-semibold text-zinc-50">Customer Checkout</h2>
+              <p className="text-sm text-zinc-400 leading-relaxed">
+                Paying an invoice or testing a hosted link? Open any signed payment link directly
+                with Card, UPI, or NetBanking—no account required.
+              </p>
+            </div>
+            <div>
+              <Link
+                href="/pay"
+                className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-medium inline-flex items-center gap-2 transition"
+              >
+                Open Customer Checkout
+                <ArrowRight className="w-4 h-4" />
+              </Link>
+            </div>
           </div>
         </section>
 
@@ -104,6 +157,10 @@ export default function HomePage() {
           })}
         </section>
       </main>
+
+      <footer className="border-t border-zinc-800/80 py-6 text-center text-xs font-mono text-zinc-500">
+        Rupixo Payment Gateway · Merchant Console &amp; Hosted Customer Checkout
+      </footer>
     </div>
   );
 }
