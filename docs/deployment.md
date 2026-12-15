@@ -75,7 +75,7 @@ Every microservice has a multi-stage `Dockerfile` (`eclipse-temurin:25-jdk` buil
    ```bash
    docker compose -f docker-compose.prod.yml config --quiet
    ```
-3. **Build and start the core stack** (Postgres with `postgres-init/init-databases.sql`, Redis, Kafka KRaft, Config, Eureka, 4 domain services, API Gateway):
+3. **Build and start the core stack** (4 dedicated PostgreSQL 18 containers — `postgres-merchant`, `postgres-operations`, `postgres-payment`, `postgres-vault` — Redis 7, Kafka KRaft, Config, Eureka, 4 domain services, API Gateway):
    ```bash
    docker compose -f docker-compose.prod.yml up -d --build
    ```
@@ -84,12 +84,13 @@ Every microservice has a multi-stage `Dockerfile` (`eclipse-temurin:25-jdk` buil
    docker compose -f docker-compose.prod.yml --profile monitoring up -d
    ```
 
-### TLS Reverse Proxy (`Caddyfile.example`) & OCI Security
+### TLS Reverse Proxy (`Caddyfile.example`), OCI Security & Vercel Frontend
 - `docker-compose.prod.yml` binds `api-gateway-service` (`8080`), `eureka-service` (`8761`), and monitoring UIs (`3000`, `9090`, `9411`) to **`127.0.0.1` only**.
-- Use [Caddyfile.example](file:///d:/developement/SpringBoot/rupixo-microservices/Caddyfile.example) (or Nginx) to terminate HTTPS and reverse-proxy public traffic to `127.0.0.1:8080`.
+- Use [Caddyfile.example](../Caddyfile.example) (or Nginx) to terminate HTTPS and reverse-proxy public traffic to `127.0.0.1:8080`.
+- Deploy `frontend/` to Vercel with **Root Directory = `frontend`** (`frontend/vercel.json`) and `RUPIXO_GATEWAY_URL=https://<your-oci-api-domain>`.
 - On **Oracle Cloud Infrastructure (OCI) Free Tier (`VM.Standard.A1.Flex`, `linux/arm64`)**:
   - Open ports `80`/`443` in both the **OCI VCN Security List** and the **VM OS firewall** (`iptables`/`ufw`).
-  - Access Grafana/Prometheus/Zipkin/Eureka securely over SSH port forwarding (e.g., `ssh -L 3000:127.0.0.1:3000 -L 9090:127.0.0.1:9090 -L 9411:127.0.0.1:9411 -L 8761:127.0.0.1:8761 ubuntu@<vm-ip>`).
+  - Access Grafana/Prometheus/Zipkin/Eureka securely over SSH port forwarding (e.g., `ssh -N -L 3000:127.0.0.1:3000 -L 9090:127.0.0.1:9090 -L 9411:127.0.0.1:9411 -L 8761:127.0.0.1:8761 ubuntu@<vm-ip>`) and launch them from the unlisted `/maintenance` page on the frontend.
   - Consider adding a 4 GB swapfile on the OCI host as a safety net against JVM burst memory spikes.
 
 ---
@@ -102,8 +103,8 @@ Every microservice has a multi-stage `Dockerfile` (`eclipse-temurin:25-jdk` buil
 | :--- | :--- | :--- |
 | `GITHUB_TOKEN` | `config-service` | GitHub PAT with read access to `rupixo-config`. |
 | `SPRING_PROFILES_ACTIVE` | All services | Active Spring profile (`prod` in production Compose). |
-| `POSTGRES_DB` / `POSTGRES_USER` / `POSTGRES_PASSWORD` | `postgres` | Primary Postgres database name and credentials. |
-| `MERCHANT_DB_NAME` / `OPERATIONS_DB_NAME` / `PAYMENT_DB_NAME` / `VAULT_DB_NAME` | Domain services | Per-service database names (created by `postgres-init/init-databases.sql`). |
+| `POSTGRES_USER` / `POSTGRES_PASSWORD` | `postgres-*` containers & services | Shared credentials for the 4 per-service Postgres 18 containers (`postgres-merchant`, `postgres-operations`, `postgres-payment`, `postgres-vault`). |
+| `MERCHANT_DB_NAME` / `OPERATIONS_DB_NAME` / `PAYMENT_DB_NAME` / `VAULT_DB_NAME` | `postgres-*` & domain services | Per-service database names (`merchant_db`, `operations_db`, `payment_db`, `vault_db`). |
 | `REDIS_PASSWORD` | `redis`, services | Redis `--requirepass` authentication secret. |
 | `KAFKA_CLUSTER_ID` | `kafka` | KRaft cluster UUID (22-char base64). |
 | `JWT_SECRET_KEY` | `api-gateway-service`, `merchant-service`, `payment-service` | HMAC secret for signing/verifying JWTs. |
@@ -117,10 +118,10 @@ Every microservice has a multi-stage `Dockerfile` (`eclipse-temurin:25-jdk` buil
 | :--- | :--- | :--- |
 | `RUPIXO_GATEWAY_URL` | `http://localhost:8080` | Server-side BFF target URL for `api-gateway-service`. |
 | `RUPIXO_COOKIE_SECURE` | Auto-detected | Optional `"true"` / `"false"` override for the `rupixo_jwt` cookie `Secure` flag. |
-| `NEXT_PUBLIC_GRAFANA_URL` | `http://localhost:3000` | Grafana URL shown on `/dashboard/observability`. |
-| `NEXT_PUBLIC_PROMETHEUS_URL` | `http://localhost:9090` | Prometheus URL shown on `/dashboard/observability`. |
-| `NEXT_PUBLIC_ZIPKIN_URL` | `http://localhost:9411` | Zipkin URL shown on `/dashboard/observability`. |
-| `NEXT_PUBLIC_EUREKA_URL` | `http://localhost:8761` | Eureka URL shown on `/dashboard/observability`. |
+| `NEXT_PUBLIC_GRAFANA_URL` | `http://localhost:3000` | Grafana URL shown on `/maintenance`. |
+| `NEXT_PUBLIC_PROMETHEUS_URL` | `http://localhost:9090` | Prometheus URL shown on `/maintenance`. |
+| `NEXT_PUBLIC_ZIPKIN_URL` | `http://localhost:9411` | Zipkin URL shown on `/maintenance`. |
+| `NEXT_PUBLIC_EUREKA_URL` | `http://localhost:8761` | Eureka URL shown on `/maintenance`. |
 
 ---
 
@@ -137,10 +138,10 @@ Every microservice has a multi-stage `Dockerfile` (`eclipse-temurin:25-jdk` buil
 - **NetBanking (`payment-service` `NetBankingPaymentProcessor`)**:
   - `BANK: "BANK_CODE_FAIL"` → `BANK_REJECTED`
   - Any other bank code → `Pending` (`NBK_PROCESSOR_*`), resolved by `BankCallbackSimulator`.
-- **Webhook Test Receiver**: Use `POST /webhook/success` (`operations-service`, returns `204`) or the Next.js receiver at `/api/webhook-receiver` (supports `?secret=` HMAC verification).
+- **Webhook Test Receiver**: Use `POST /webhook/success` directly on `operations-service` (`http://localhost:9020/webhook/success`, returns `204`; note `GatewayRoutesConfig` does not map `/webhook/**` by default) or the Next.js receiver at `/api/webhook-receiver` (supports `?secret=` HMAC verification).
 
 ### Operational Notes
-- **External Config Repo & Gateway Routing**: Services import configuration from `config-service` (`https://github.com/pawanverma25/rupixo-config`). Ensure `GITHUB_TOKEN` is set and `prod` properties resolve Docker service names (`postgres`, `redis`, `kafka`, `eureka-service`) when running in Compose. [GatewayRoutesConfig.java](file:///d:/developement/SpringBoot/rupixo-microservices/api-gateway-service/src/main/java/dev/pawan/rupixo/api_gateway_service/config/GatewayRoutesConfig.java) defines routes for `merchant-service`, `vault-service`, `payment-service`, and `operations-service`, while `GatewayAuthFilter` blocks `/internal/**` externally with `403 Forbidden`.
+- **External Config Repo & Gateway Routing**: Services import configuration from `config-service` (`https://github.com/pawanverma25/rupixo-config`). Ensure `GITHUB_TOKEN` is set and `prod` properties resolve Docker service names (`postgres-merchant`, `postgres-operations`, `postgres-payment`, `postgres-vault`, `redis`, `kafka`, `eureka-service`) when running in Compose (`docker-compose.prod.yml` also passes `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASS`, and `*_DB_NAME` explicitly to each domain service). [GatewayRoutesConfig.java](../api-gateway-service/src/main/java/dev/pawan/rupixo/api_gateway_service/config/GatewayRoutesConfig.java) defines explicit routes for `merchant-service` (`/v1/auth/**`, `/v1/merchants/**`), `vault-service` (`/v1/vault/**`), `operations-service` (`/v1/operations/**`), and `payment-service` (`/v1/orders/**`, `/v1/payment/**`, `/v1/payments/**`, `/v1/checkout/**`), while `GatewayAuthFilter` blocks `/internal/**` externally with `403 Forbidden`.
 - **Observability Directory (`observablity/`)**: Note the directory spelling `observablity/` in the repo. `observablity/grafana/provisioning/datasources/datasource.yml` auto-provisions Prometheus, while `observablity/grafana/provisioning/dashboards/` currently contains `dashboards.yml` without pre-built `.json` dashboard files.
 
 ### Troubleshooting Common Issues

@@ -36,17 +36,17 @@ Follow these project-specific conventions and workflows when working inside `rup
 
 When adding shared filters, properties, or utilities to `common-lib`:
 1. Guard optional beans with `@ConditionalOnProperty` or `@ConditionalOnMissingBean` so services that don't configure those properties (e.g., `api-gateway-service` has no JPA/DB) do not fail at startup.
-2. Note that `ZipkinConfig` (`@Value("${management.zipkin.tracing.endpoint}")`) requires `management.zipkin.tracing.endpoint` whenever active.
+2. Note that `ZipkinConfig` (`@Value("${management.tracing.export.zipkin.endpoint}")`) requires `management.tracing.export.zipkin.endpoint` whenever active (Spring Boot 4 property key).
 
 ## 3. Security & Inter-Service Boundaries
 
-- **Gateway (`api-gateway-service`)**: `GatewayAuthFilter` validates `Bearer` (JWT) or `Basic` (API key) credentials, enforces Redis sliding-window rate limits on API keys, and injects `X-Merchant-Id`, `X-Key-Id`, `X-User-Role`, and `X-Environment`.
+- **Gateway (`api-gateway-service`)**: `GatewayRoutesConfig` explicitly maps `/v1/auth/**` & `/v1/merchants/**` (`merchant-service`), `/v1/vault/**` (`vault-service`), `/v1/operations/**` (`operations-service`), and `/v1/orders/**`, `/v1/payment/**`, `/v1/payments/**`, `/v1/checkout/**` (`payment-service`). `RoutesMatcher` marks `/v1/checkout/**`, `/v1/auth/signup`, and `/v1/auth/login` as built-in public routes. `GatewayAuthFilter` validates `Bearer` (JWT) or `Basic` (API key) credentials, enforces Redis sliding-window rate limits on API keys, and injects `X-Merchant-Id`, `X-Key-Id`, `X-User-Role`, and `X-Environment`.
 - **Downstream Services**: `MerchantContextFilter` reads `X-Merchant-Id` and `X-Key-Id` directly from request headers without re-verifying tokens.
-- **Internal Controllers**: `/internal/customers/**`, `/internal/merchants/**`, `/internal/payments/**`, and `/internal/vault/**` are for Feign service-to-service calls only. Never expose `/internal/**` through gateway public/protected route mappings.
+- **Internal Controllers**: `/internal/api-keys/**`, `/internal/customers/**`, `/internal/merchants/**`, `/internal/payments/**`, and `/internal/vault/**` are for Feign service-to-service calls only. Never expose `/internal/**` through gateway public/protected route mappings.
 
 ## 4. Local Infrastructure & Startup Sequence
 
-1. Start Postgres (`5432`), Redis (`6379`), and Confluent Kafka (`9092` / `29092`):
+1. Start the 4 dedicated Postgres 18 containers (`5432` `merchant_db`, `5433` `operations_db`, `5434` `payment_db`, `5435` `vault_db`), Redis (`6379`), and Confluent Kafka (`9092` / `29092`):
    ```bash
    docker compose -f services.docker-compose.yaml up -d
    ```
@@ -56,6 +56,7 @@ When adding shared filters, properties, or utilities to `common-lib`:
    2. `eureka-service` (`8761`)
    3. `merchant-service` (`9010`), `vault-service` (`9040`), `payment-service` (`9030`), `operations-service` (`9020`)
    4. `api-gateway-service` (`8080`)
+4. Optionally start the Next.js frontend (`frontend/`, `npm run dev` on `:3000` with `RUPIXO_GATEWAY_URL=http://localhost:8080`). Note the 3 separated UI personas: Merchant Console (`/login`, `/signup`, `/dashboard/*`), light-themed Customer Checkout (`/pay`, `/checkout/[orderId]`), and unlisted `/maintenance` ops hub.
 
 ## 5. Validation Checklist
 

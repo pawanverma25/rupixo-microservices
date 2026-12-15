@@ -67,7 +67,7 @@ Take the returned `keyId` and one-time `keySecret`, then Base64-encode `keyId:ke
 
 ## 5. Register a Webhook Listener (Optional)
 
-You can point a webhook at `operations-service`'s built-in test sink (`POST /webhook/success` or the Next.js receiver at `/api/webhook-receiver`):
+You can point a webhook at `operations-service`'s built-in test sink (`POST http://localhost:9020/webhook/success` directly on `operations-service`, since `GatewayRoutesConfig` does not map `/webhook/**` by default, or the Next.js receiver at `http://localhost:3000/api/webhook-receiver`):
 
 ```bash
 curl -X POST http://localhost:8080/v1/merchants/webhooks \
@@ -105,7 +105,7 @@ curl -X POST http://localhost:8080/v1/orders \
     }
   }'
 ```
-*(Optional)* To generate a public hosted checkout URL (`/checkout/[orderId]?token=...`), call:
+*(Optional)* To generate a public hosted checkout URL (`/checkout/[orderId]?token=...`, also openable via `/pay`), call:
 ```bash
 curl -X POST http://localhost:8080/v1/orders/<ORDER_ID>/checkout-session \
   -H "Authorization: Basic <BASE64_CREDENTIALS>"
@@ -146,6 +146,9 @@ curl -X POST http://localhost:8080/v1/payment \
     }
   }'
 ```
+- Alternative `paymentMethod` / `methodDetails` payloads:
+  - **UPI**: `"paymentMethod": "UPI", "methodDetails": { "vpa": "customer@okicici" }`
+  - **NetBanking**: `"paymentMethod": "NET_BANKING", "methodDetails": { "BANK": "HDFC" }` (note uppercase `"BANK"` key)
 - Within 1–5 seconds (under `ChaosMode.NORMAL`), `BankCallbackSimulator` transitions the payment through `AUTHORIZING` → `AUTHORIZED` → `CAPTURING` → `CAPTURED` and marks the order `PAID`.
 - `OutboxPoller` publishes `PAYMENT_STATUS_UPDATED` to Kafka (`payment.events`), and `operations-service` delivers signed webhooks.
 

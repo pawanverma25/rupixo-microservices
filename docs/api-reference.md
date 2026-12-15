@@ -2,6 +2,12 @@
 
 All external API requests should go through `api-gateway-service` (`:8080`) or the Next.js BFF proxy (`/api/gateway/*`).
 
+**Gateway Route Mappings (`GatewayRoutesConfig`):**
+- `/v1/auth/**`, `/v1/merchants/**` → `merchant-service`
+- `/v1/vault/**` → `vault-service`
+- `/v1/operations/**` → `operations-service`
+- `/v1/orders/**`, `/v1/payment/**`, `/v1/payments/**`, `/v1/checkout/**` → `payment-service`
+
 **Authentication Modes:**
 - **Public**: No `Authorization` header required (or uses signed `?token=` query parameter).
 - **JWT**: `Authorization: Bearer <accessToken>` obtained from `POST /v1/auth/login`.
@@ -73,7 +79,7 @@ All external API requests should go through `api-gateway-service` (`:8080`) or t
 
 | Method | Path | Auth | Description |
 | :--- | :--- | :--- | :--- |
-| `POST` | `/v1/payment` | JWT / API Key | Initiate a payment (`CARD`, `UPI`, or `NET_BANKING`). Requires `X-Idempotency-Key` header. |
+| `POST` | `/v1/payment` | JWT / API Key | Initiate a payment (`CARD`: `{ "token" }`, `UPI`: `{ "vpa" }`, or `NET_BANKING`: `{ "BANK": "HDFC" }`). Requires `X-Idempotency-Key` header. |
 | `POST` | `/v1/payment/{paymentId}/capture` | JWT / API Key | Manually capture an `AUTHORIZED` payment. |
 | `GET` | `/v1/payments` | JWT / API Key | List merchant payments (optional `?status=` or `?orderId=` filters). |
 | `GET` | `/v1/payments/{paymentId}` | JWT / API Key | Get `PaymentDetailResponse` including ordered state transitions. |
@@ -109,7 +115,7 @@ All external API requests should go through `api-gateway-service` (`:8080`) or t
 | `GET` | `/v1/operations/webhook-deliveries` | JWT / API Key | List `WebhookEvent` delivery logs and HTTP response statuses. |
 | `GET` | `/v1/operations/dlq` | JWT / API Key | List Dead-Letter Queue (`DlqEvent`) records for the merchant. |
 | `POST` | `/v1/operations/dlq/{dlqEventId}/replay` | JWT / API Key | Reset the linked `WebhookEvent` (`PENDING`, `attempts=0`) and attempt immediate redelivery. |
-| `POST` | `/webhook/success` | Public | Local dummy webhook receiver returning `204 No Content`. |
+| `POST` | `/webhook/success` | Direct (`operations-service :9020`) | Local dummy webhook receiver returning `204 No Content` (not routed through `GatewayRoutesConfig` by default). |
 
 ---
 
@@ -135,7 +141,7 @@ All external API requests should go through `api-gateway-service` (`:8080`) or t
 
 ## 6. Standard Error Response Contract
 
-All REST errors handled by [GlobalExceptionHandler.java](file:///d:/developement/SpringBoot/rupixo-microservices/common-lib/src/main/java/dev/pawan/rupixo/common_lib/exception/GlobalExceptionHandler.java) and [GatewayAuthFilter.java](file:///d:/developement/SpringBoot/rupixo-microservices/api-gateway-service/src/main/java/dev/pawan/rupixo/api_gateway_service/security/GatewayAuthFilter.java) return a unified JSON payload ([ErrorResponse.java](file:///d:/developement/SpringBoot/rupixo-microservices/common-lib/src/main/java/dev/pawan/rupixo/common_lib/exception/ErrorResponse.java)):
+All REST errors handled by [GlobalExceptionHandler.java](../common-lib/src/main/java/dev/pawan/rupixo/common_lib/exception/GlobalExceptionHandler.java) return a unified JSON payload ([ErrorResponse.java](../common-lib/src/main/java/dev/pawan/rupixo/common_lib/exception/ErrorResponse.java)), while edge rejections from [GatewayAuthFilter.java](../api-gateway-service/src/main/java/dev/pawan/rupixo/api_gateway_service/security/GatewayAuthFilter.java) (`401`/`403`/`429`) return `{ "errorCode", "errorDescription" }` without `timestamp`:
 
 ```json
 {
@@ -159,5 +165,5 @@ All REST errors handled by [GlobalExceptionHandler.java](file:///d:/developement
 | `403 Forbidden` | `FORBIDDEN` | Attempted external access to `/internal/**` through `api-gateway-service`. |
 | `404 Not Found` | `<RESOURCE>_NOT_FOUND` | `ResourceNotFoundException` (e.g., `ORDER_NOT_FOUND`, `PAYMENT_NOT_FOUND`). |
 | `409 Conflict` | `DUPLICATE_MERCHANT_EMAIL`, `ORDER_RECEIPT_DUPLICATE`, `IDEMPOTENCY_CONFLICT`, `DATA_INTEGRITY_VIOLATION` | Duplicate resource, in-flight `X-Idempotency-Key` collision, or DB constraint violation. |
-| `429 Too Many Requests` | `RATE_LIMIT_EXCEEDED` | API key sliding-window quota exceeded (includes `X-RateLimit-Remaining`, `X-RateLimit-Reset`, `X-Retry-After`). |
+| `429 Too Many Requests` | `RATE_LIMIT_EXCEEDED` | API key sliding-window quota exceeded (`GatewayAuthFilter` sets `Retry-After`; `GlobalExceptionHandler` sets `X-RateLimit-Remaining`, `Retry-After`, `X-RateLimit-Reset`). |
 | `500 Internal Server Error` | `INTERNAL_ERROR` | Unhandled server exception. |

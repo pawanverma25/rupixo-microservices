@@ -30,7 +30,8 @@ This document explains how `rupixo-microservices` orchestrates authentication, d
 All external traffic enters through `api-gateway-service` (`:8080`, Spring Cloud Gateway Server WebMVC).
 
 - **Header Sanitization (`GatewayAuthFilter`)**: Runs at `Ordered.HIGHEST_PRECEDENCE + 1` and wraps every request in `HeaderAugmentingRequestWrapper`, which **strips any client-supplied protected identity headers** (`X-Merchant-Id`, `X-Key-Id`, `X-User-Role`, `X-Environment`) case-insensitively before routing.
-- **Public Routes (`RoutesMatcher`)**: `/v1/checkout/**` and paths configured in `app.security.public-routes` (`SecurityRouteProperties`) bypass authentication while still stripping spoofed headers.
+- **Public Routes (`RoutesMatcher`)**: `/v1/checkout/**`, `/v1/auth/signup`, and `/v1/auth/login` (built-in) plus any paths configured in `app.security.public-routes` (`SecurityRouteProperties`) bypass authentication while still stripping spoofed headers.
+- **Explicit Gateway Routing (`GatewayRoutesConfig`)**: Routes `/v1/auth/**` & `/v1/merchants/**` → `merchant-service`, `/v1/vault/**` → `vault-service`, `/v1/operations/**` → `operations-service`, and `/v1/orders/**`, `/v1/payment/**`, `/v1/payments/**`, `/v1/checkout/**` → `payment-service` via Eureka load-balancing.
 - **Bearer Auth (`JwtAuthHandler` + `JwtVerifier`)**: Verifies HMAC-SHA JWTs signed with `${jwt.secret-key}` and injects `X-Merchant-Id` and `X-User-Role`.
 - **Basic Auth (`ApiKeyAuthHandler`)**:
   - Decodes `Basic base64(keyId:keySecret)`.
@@ -49,7 +50,7 @@ All external traffic enters through `api-gateway-service` (`:8080`, Spring Cloud
 2. **Idempotency & Resilience**: `IdempotencyFilter` claims `merchantId:X-Idempotency-Key` in Redis; `OrderServiceImpl.create` runs outside a DB transaction (`Propagation.NOT_SUPPORTED`) with Resilience4j `@CircuitBreaker(name = "merchant-service")` and `@Retry(name = "merchant-service")`.
 3. **Customer Resolution**: If `customerDetails` is provided, `CustomerServiceClient.findOrCreate` resolves or creates the customer in `merchant-service` before opening a DB transaction.
 4. **Atomic Persistence & Outbox**: `OrderPersistenceService.persist` saves `OrderRecord` (`CREATED`, default 30m expiry) and an `ORDER_CREATED` `OutboxEvent` in the **same PostgreSQL transaction**.
-5. **Hosted Checkout (Optional)**: Calling `POST /v1/orders/{orderId}/checkout-session` mints an HMAC-signed token `<orderId>.<merchantId>.<expEpochSec>.<hmacSig>` via `CheckoutTokenService` for the public `/checkout/[orderId]` UI.
+5. **Hosted Checkout (Optional)**: Calling `POST /v1/orders/{orderId}/checkout-session` mints an HMAC-signed token `<orderId>.<merchantId>.<expEpochSec>.<hmacSig>` via `CheckoutTokenService` for the light-themed public `/pay` and `/checkout/[orderId]` Customer Checkout UI.
 
 ### Phase 2: Card Tokenization & PCI-DSS Envelope Encryption
 1. **Tokenize Request**: Card details are sent to `POST /v1/vault/tokenize` (or `POST /v1/checkout/{orderId}/tokenize?token=...`).
@@ -65,8 +66,8 @@ All external traffic enters through `api-gateway-service` (`:8080`, Spring Cloud
 2. **TX1 (`recordPayment`)**: Acquires a pessimistic write lock (`findByIdAndMerchantIdForUpdate`) on `OrderRecord`, rejects `PAID` or `CANCELLED` orders, updates order status to `ATTEMPTED` (`attempts++`), creates `Payment` (`CREATED`), and transitions `CREATED -> AUTHORIZING` via `PaymentTransitionLogService.apply` (`PaymentStateMachine` + `PaymentTransitionLog`).
 3. **External Adapter Dispatch**: Outside any DB transaction, `PaymentGatewayAdapterRouter` selects:
    - **`CardPaymentAdapter`** (`CARD`, guarded by `@CircuitBreaker` + `@Retry` on `vault-service`): Calls `VaultServiceClient.charge(token, amount)`. `vault-service` decrypts DEK → PAN, submits to `CardPaymentProcessor` under a Resilience4j thread-pool `@Bulkhead` (5s timeout), and **zeros `panBytes` in memory (`Arrays.fill(panBytes, (byte) 0)`)** inside `finally`.
-   - **`UPIPaymentAdapter`** (`UPI`): Routes to `UPIPaymentProcessor`.
-   - **`NetBankingPaymentAdapter`** (`NET_BANKING`): Routes to `NetBankingPaymentProcessor`.
+   - **`UPIPaymentAdapter`** (`UPI`): Routes to `UPIPaymentProcessor` (reads `methodDetails.vpa`).
+   - **`NetBankingPaymentAdapter`** (`NET_BANKING`): Routes to `NetBankingPaymentProcessor` (reads `methodDetails.BANK`, e.g., `{ "BANK": "HDFC" }`).
 4. **TX2 (`applyGatewayResponse`) / Compensation**: Persists `processorReference` and emits `PAYMENT_INITIATED` to `OutboxEvent` (or calls `compensateForPaymentFailure` to mark `AUTHORIZING -> FAILED` on adapter exception).
 
 ### Phase 4: Processor Routing & Bank Authorization
@@ -123,7 +124,7 @@ sequenceDiagram
     GW->>GW: Strip spoofed headers, verify auth & rate limit
     GW->>OrderSvc: Forward with X-Merchant-Id
     OrderSvc->>DB: Save OrderRecord (CREATED) + OutboxEvent (ORDER_CREATED)
-    OrderSvc-->>Merchant: 201 Created (OrderResponse)
+    OrderSvc-->>Merchant: 200 OK (OrderResponse)
 
     %% Step 2: Card Tokenization
     Customer->>GW: POST /v1/vault/tokenize (PAN, CVV, Expiry)
@@ -140,7 +141,7 @@ sequenceDiagram
     VaultSvc->>VaultSvc: Decrypt DEK -> Decrypt PAN -> Charge -> Zero panBytes
     VaultSvc-->>PaySvc: PaymentProcessorResponse.Pending(processorRef)
     PaySvc->>DB: TX2: Save processorReference + OutboxEvent (PAYMENT_INITIATED)
-    PaySvc-->>Customer: 200/201 PaymentResponse (AUTHORIZING)
+    PaySvc-->>Customer: 201 Created (PaymentResponse AUTHORIZING)
 
     %% Step 4: Async Bank Callback & Auto-Capture
     Sim->>DB: Poll AUTHORIZING payments (>1s old, ShedLock)
@@ -390,7 +391,7 @@ sequenceDiagram
 
 ### 3.8 Multi-Database Entity-Relationship Diagram (ERD)
 
-Each domain microservice owns a dedicated PostgreSQL 18 database (`merchant_db`, `vault_db`, `payment_db`, `operations_db`). Cross-service references store UUID identifiers logically without cross-database foreign keys.
+Each domain microservice owns a dedicated PostgreSQL 18 database (`merchant_db`, `vault_db`, `payment_db`, `operations_db`) backed by its own isolated PostgreSQL 18 container (`postgres-merchant`, `postgres-vault`, `postgres-payment`, `postgres-operations`) in both `services.docker-compose.yaml` and `docker-compose.prod.yml`. Cross-service references store UUID identifiers logically without cross-database foreign keys.
 
 ```mermaid
 erDiagram
@@ -575,7 +576,7 @@ erDiagram
 ## 4. Core Technical Innovations
 
 ### 4.1 Distributed Idempotency Engine
-Implemented in [IdempotencyFilter.java](file:///d:/developement/SpringBoot/rupixo-microservices/common-lib/src/main/java/dev/pawan/rupixo/common_lib/idempotency/IdempotencyFilter.java) backed by `RedisIdempotencyStore`:
+Implemented in [IdempotencyFilter.java](../common-lib/src/main/java/dev/pawan/rupixo/common_lib/idempotency/IdempotencyFilter.java) backed by `RedisIdempotencyStore`:
 - **Scope**: Guards `POST`, `PUT`, and `PATCH` requests carrying `X-Idempotency-Key`, scoped by `{merchantId}:{X-Idempotency-Key}` when `merchantId` is present.
 - **In-Progress Lock**: Claims `SETNX` with an `IN_PROGRESS` sentinel and **30-second TTL**. Concurrent duplicates receive `409 Conflict` (`IDEMPOTENCY_CONFLICT`).
 - **Deterministic Replay**: When the response status is `< 400` and has a non-empty body, `status || body` is stored in Redis for **24 hours** and replayed immediately on retries.
@@ -583,7 +584,7 @@ Implemented in [IdempotencyFilter.java](file:///d:/developement/SpringBoot/rupix
 - **DB Fallback**: `PaymentServiceImpl.initiate` additionally checks `(merchantId, idempotencyKey)` in `payment_db`.
 
 ### 4.2 Atomic Sliding-Window Lua Rate Limiter
-`SharedResilienceAutoConfiguration` supports `fixed-window`, `sliding-window`, and `sliding-window-lua` (`app.rate-limiter.strategy`). [SlidingWindowLuaRateLimiter.java](file:///d:/developement/SpringBoot/rupixo-microservices/common-lib/src/main/java/dev/pawan/rupixo/common_lib/ratelimit/SlidingWindowLuaRateLimiter.java) executes atomically in Redis using a Sorted Set (`rate-limit:sliding-window:<key>`):
+`SharedResilienceAutoConfiguration` supports `fixed-window`, `sliding-window`, and `sliding-window-lua` (`app.rate-limiter.strategy`). [SlidingWindowLuaRateLimiter.java](../common-lib/src/main/java/dev/pawan/rupixo/common_lib/ratelimit/SlidingWindowLuaRateLimiter.java) executes atomically in Redis using a Sorted Set (`rate-limit:sliding-window:<key>`):
 
 ```lua
 local key      = KEYS[1]
@@ -639,7 +640,7 @@ Merchants can rotate API credentials without downtime via `POST /v1/merchants/ap
 Deterministic test inputs (`4000000000003`, `4000000000002`, `fail@oksbi`, `BANK_CODE_FAIL`) are documented in [deployment.md](deployment.md).
 
 ### 4.5 Webhook Delivery Payload & `X-Rupixo-Signature` Verification
-- **HTTP Request Body** ([WebhookDeliveryExecutor.java](file:///d:/developement/SpringBoot/rupixo-microservices/operations-service/src/main/java/dev/pawan/rupixo/operations_service/webhook/WebhookDeliveryExecutor.java)):
+- **HTTP Request Body** ([WebhookDeliveryExecutor.java](../operations-service/src/main/java/dev/pawan/rupixo/operations_service/webhook/WebhookDeliveryExecutor.java)):
   ```json
   {
     "eventType": "PAYMENT_STATUS_UPDATED",
@@ -650,6 +651,6 @@ Deterministic test inputs (`4000000000003`, `4000000000002`, `fail@oksbi`, `BANK
     }
   }
   ```
-- **Signature Format** ([SignerUtil.java](file:///d:/developement/SpringBoot/rupixo-microservices/common-lib/src/main/java/dev/pawan/rupixo/common_lib/util/SignerUtil.java) + [WebhookKafkaConsumer.java](file:///d:/developement/SpringBoot/rupixo-microservices/operations-service/src/main/java/dev/pawan/rupixo/operations_service/webhook/WebhookKafkaConsumer.java)):
+- **Signature Format** ([SignerUtil.java](../common-lib/src/main/java/dev/pawan/rupixo/common_lib/util/SignerUtil.java) + [WebhookKafkaConsumer.java](../operations-service/src/main/java/dev/pawan/rupixo/operations_service/webhook/WebhookKafkaConsumer.java)):
   - `X-Rupixo-Signature` contains a **lowercase hexadecimal** HMAC-SHA256 digest (`HexFormat.of().formatHex(digest)`, with no `sha256=` prefix).
-  - `WebhookKafkaConsumer` computes the HMAC over `{"event": "<eventType>", "payload": <data>}` serialized with Jackson using the merchant's decrypted webhook secret. See [route.ts](file:///d:/developement/SpringBoot/rupixo-microservices/frontend/src/app/api/webhook-receiver/route.ts) for a reference Node.js constant-time (`timingSafeEqual`) verifier.
+  - `WebhookKafkaConsumer` computes the HMAC over `{"event": "<eventType>", "payload": <data>}` serialized with Jackson using the merchant's decrypted webhook secret. See [route.ts](../frontend/src/app/api/webhook-receiver/route.ts) for a reference Node.js constant-time (`timingSafeEqual`) verifier.

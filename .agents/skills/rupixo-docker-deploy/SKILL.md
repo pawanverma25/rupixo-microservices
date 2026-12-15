@@ -25,8 +25,8 @@ Use this workflow to build, validate, and run the containerized `rupixo-microser
    ```bash
    cp .env.example .env
    ```
-2. Populate all required secrets (`GITHUB_TOKEN`, `POSTGRES_PASSWORD`, `REDIS_PASSWORD`, `JWT_SECRET_KEY`, `VAULT_MASTER_KEY`, `WEBHOOK_SECRET_ENCRYPTION_KEY`, `GRAFANA_ADMIN_PASSWORD`).
-3. Ensure `rupixo-config` (or `prod` profile properties / env overrides) resolves container service names (`postgres:5432`, `redis:6379`, `kafka:9092`, `eureka-service:8761`) instead of `localhost`.
+2. Populate all required secrets (`GITHUB_TOKEN`, `POSTGRES_PASSWORD`, `REDIS_PASSWORD`, `JWT_SECRET_KEY`, `VAULT_MASTER_KEY`, `WEBHOOK_SECRET_ENCRYPTION_KEY`, `GRAFANA_ADMIN_PASSWORD`) and per-service DB names (`MERCHANT_DB_NAME`, `OPERATIONS_DB_NAME`, `PAYMENT_DB_NAME`, `VAULT_DB_NAME`).
+3. Ensure `rupixo-config` (or `prod` profile properties / env overrides) resolves the 4 dedicated Postgres service hostnames (`postgres-merchant:5432`, `postgres-operations:5432`, `postgres-payment:5432`, `postgres-vault:5432`), plus `redis:6379`, `kafka:9092`, and `eureka-service:8761` instead of `localhost`. Note that `docker-compose.prod.yml` already injects `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASS`, and `*_DB_NAME` into each service.
 
 ## 3. Compose Validation & Startup
 
@@ -34,7 +34,7 @@ Use this workflow to build, validate, and run the containerized `rupixo-microser
    ```bash
    docker compose -f docker-compose.prod.yml config --quiet
    ```
-2. Build and start the core stack (Postgres, Redis, Confluent Kafka KRaft, Config, Eureka, 4 domain services, API Gateway):
+2. Build and start the core stack (4 dedicated Postgres 18 containers, Redis 7, Confluent Kafka KRaft, Config, Eureka, 4 domain services, API Gateway):
    ```bash
    docker compose -f docker-compose.prod.yml up -d --build
    ```
@@ -52,4 +52,6 @@ Use this workflow to build, validate, and run the containerized `rupixo-microser
   docker compose -f docker-compose.prod.yml ps
   docker stats --no-stream
   ```
-- `api-gateway-service` (`8080`), `eureka-service` (`8761`), and monitoring UIs (`3000`, `9090`, `9411`) bind to `127.0.0.1` only. Expose `80`/`443` publicly only via a reverse proxy (Nginx/Caddy) after opening ports in both the **OCI VCN Security List** and the **VM OS firewall** (`iptables`/`ufw`).
+- `api-gateway-service` (`8080`), `eureka-service` (`8761`), and monitoring UIs (`3000`, `9090`, `9411`) bind to `127.0.0.1` only.
+- Use `Caddyfile.example` (copy to `/etc/caddy/Caddyfile` with your API domain) to terminate Let's Encrypt TLS on ports `80`/`443` and reverse-proxy to `127.0.0.1:8080`, after opening ports `80`/`443` in both the **OCI VCN Security List / NSG** and the **VM OS firewall** (`iptables`/`ufw`).
+- Deploy `frontend/` to Vercel with **Root Directory = `frontend`** (`frontend/vercel.json`) and `RUPIXO_GATEWAY_URL=https://<your-oci-api-domain>`. Access OCI-tunneled monitoring UIs (`ssh -N -L 3000:127.0.0.1:3000 -L 9090:127.0.0.1:9090 -L 9411:127.0.0.1:9411 -L 8761:127.0.0.1:8761 <user>@<oci-host>`) via the unlisted `/maintenance` route.
