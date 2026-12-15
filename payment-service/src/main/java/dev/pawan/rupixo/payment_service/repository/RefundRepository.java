@@ -3,6 +3,7 @@ package dev.pawan.rupixo.payment_service.repository;
 import dev.pawan.rupixo.common_lib.enums.RefundStatus;
 import dev.pawan.rupixo.payment_service.entity.Refund;
 import jakarta.persistence.LockModeType;
+import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
@@ -27,6 +28,7 @@ public interface RefundRepository extends JpaRepository<Refund, UUID> {
 
     List<Refund> findByStatusOrderByCreatedAtAsc(RefundStatus status);
 
+    @EntityGraph(attributePaths = "payment")
     List<Refund> findByStatusAndCreatedAtBefore(RefundStatus status, LocalDateTime window);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
