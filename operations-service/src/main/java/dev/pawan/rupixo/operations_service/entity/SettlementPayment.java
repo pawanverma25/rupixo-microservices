@@ -6,8 +6,7 @@ import lombok.*;
 
 @Entity
 @Table(
-        name = "settlement_payment",
-        uniqueConstraints = @UniqueConstraint(name = "uk_settlement_payment_payment_id", columnNames = "payment_id")
+        name = "settlement_payment"
 )
 @Builder
 @Getter
