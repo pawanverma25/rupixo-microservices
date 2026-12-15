@@ -14,8 +14,12 @@ import {
 import { useAuth } from "@/components/AuthContext";
 import { rupixoApi, RupixoApiError } from "@/lib/gateway-client";
 import { formatDateTime } from "@/lib/format";
+import { filterOutboxEvents, mergeOutboxEvents } from "@/lib/outbox-utils";
 import type {
   DlqEventResponse,
+  EventAggregateType,
+  OutboxEventResponse,
+  OutboxStatus,
   ReceivedWebhookEvent,
   WebhookConfigResponse,
   WebhookDeliveryLogResponse,
@@ -25,13 +29,32 @@ import { SlideOverDrawer } from "@/components/SlideOverDrawer";
 import { JsonViewer } from "@/components/JsonViewer";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 
-type WebhookTab = "endpoints" | "deliveries" | "dlq" | "receiver";
+type WebhookTab = "endpoints" | "deliveries" | "outbox" | "dlq" | "receiver";
+
+const OUTBOX_STATUS_FILTERS: Array<"ALL" | OutboxStatus> = [
+  "ALL",
+  "PUBLISHED",
+  "PENDING",
+  "FAILED",
+];
+
+const OUTBOX_AGGREGATE_FILTERS: Array<"ALL" | EventAggregateType> = [
+  "ALL",
+  "PAYMENT",
+  "ORDER",
+  "REFUND",
+  "SETTLEMENT",
+];
 
 export default function WebhooksPage() {
   const { gatewayOptions, workspace, saveWebhookSecret } = useAuth();
   const [tab, setTab] = useState<WebhookTab>("endpoints");
   const [configs, setConfigs] = useState<WebhookConfigResponse[]>([]);
   const [deliveries, setDeliveries] = useState<WebhookDeliveryLogResponse[]>([]);
+  const [outboxEvents, setOutboxEvents] = useState<OutboxEventResponse[]>([]);
+  const [outboxStatusFilter, setOutboxStatusFilter] = useState<"ALL" | OutboxStatus>("ALL");
+  const [outboxAggregateFilter, setOutboxAggregateFilter] = useState<"ALL" | EventAggregateType>("ALL");
+  const [outboxWarning, setOutboxWarning] = useState<string | null>(null);
   const [dlqEvents, setDlqEvents] = useState<DlqEventResponse[]>([]);
   const [receiverEvents, setReceiverEvents] = useState<
     Array<ReceivedWebhookEvent & { signatureValid?: boolean | null }>
@@ -66,6 +89,8 @@ export default function WebhooksPage() {
           : "/api/webhook-receiver",
         { cache: "no-store" }
       ).then((r) => r.json()),
+      rupixoApi.listPaymentOutbox(undefined, opts),
+      rupixoApi.listOperationsOutbox(undefined, opts),
     ]);
     if (results[0].status === "fulfilled") setConfigs(results[0].value.data);
     if (results[1].status === "fulfilled") setDeliveries(results[1].value.data);
@@ -73,6 +98,13 @@ export default function WebhooksPage() {
     if (results[3].status === "fulfilled" && Array.isArray(results[3].value?.events)) {
       setReceiverEvents(results[3].value.events);
     }
+    const paymentOutbox = results[4].status === "fulfilled" ? results[4].value.data : [];
+    const opsOutbox = results[5].status === "fulfilled" ? results[5].value.data : [];
+    setOutboxEvents(mergeOutboxEvents([paymentOutbox, opsOutbox]));
+    const warnings: string[] = [];
+    if (results[4].status === "rejected") warnings.push("payment-service outbox unavailable");
+    if (results[5].status === "rejected") warnings.push("operations-service outbox unavailable");
+    setOutboxWarning(warnings.length > 0 ? warnings.join(" · ") : null);
     setLoading(false);
   }, [gatewayOptions, workspace.webhookSecrets]);
 
@@ -97,6 +129,8 @@ export default function WebhooksPage() {
             : "/api/webhook-receiver",
           { cache: "no-store" }
         ).then((r) => r.json()),
+        rupixoApi.listPaymentOutbox(undefined, opts),
+        rupixoApi.listOperationsOutbox(undefined, opts),
       ]);
       if (!active) return;
       if (results[0].status === "fulfilled") setConfigs(results[0].value.data);
@@ -105,6 +139,13 @@ export default function WebhooksPage() {
       if (results[3].status === "fulfilled" && Array.isArray(results[3].value?.events)) {
         setReceiverEvents(results[3].value.events);
       }
+      const paymentOutbox = results[4].status === "fulfilled" ? results[4].value.data : [];
+      const opsOutbox = results[5].status === "fulfilled" ? results[5].value.data : [];
+      setOutboxEvents(mergeOutboxEvents([paymentOutbox, opsOutbox]));
+      const warnings: string[] = [];
+      if (results[4].status === "rejected") warnings.push("payment-service outbox unavailable");
+      if (results[5].status === "rejected") warnings.push("operations-service outbox unavailable");
+      setOutboxWarning(warnings.length > 0 ? warnings.join(" · ") : null);
       setLoading(false);
     }
     void init();
@@ -250,6 +291,7 @@ export default function WebhooksPage() {
         {[
           { id: "endpoints" as const, label: `Endpoints (${configs.length})` },
           { id: "deliveries" as const, label: `Delivery Logs (${deliveries.length})` },
+          { id: "outbox" as const, label: `Outbox Events (${outboxEvents.length})` },
           { id: "dlq" as const, label: `DLQ (${dlqEvents.length})` },
           { id: "receiver" as const, label: `Local Receiver (${receiverEvents.length})` },
         ].map((t) => (
@@ -369,6 +411,125 @@ export default function WebhooksPage() {
                 )}
               </tbody>
             </table>
+          </div>
+        </div>
+      )}
+
+      {tab === "outbox" && (
+        <div className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap gap-1.5">
+              {OUTBOX_STATUS_FILTERS.map((s) => (
+                <button
+                  key={s}
+                  type="button"
+                  onClick={() => setOutboxStatusFilter(s)}
+                  className={`px-2.5 py-1 rounded-md border text-[11px] font-mono transition ${
+                    outboxStatusFilter === s
+                      ? "bg-indigo-500/15 border-indigo-500/40 text-indigo-300"
+                      : "bg-[#111115] border-zinc-800 text-zinc-400 hover:text-zinc-200"
+                  }`}
+                >
+                  {s}
+                </button>
+              ))}
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {OUTBOX_AGGREGATE_FILTERS.map((agg) => (
+                <button
+                  key={agg}
+                  type="button"
+                  onClick={() => setOutboxAggregateFilter(agg)}
+                  className={`px-2.5 py-1 rounded-md border text-[11px] font-mono transition ${
+                    outboxAggregateFilter === agg
+                      ? "bg-zinc-800 border-zinc-700 text-zinc-100"
+                      : "bg-[#111115] border-zinc-800 text-zinc-400 hover:text-zinc-200"
+                  }`}
+                >
+                  {agg}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {outboxWarning && (
+            <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-4 py-2 text-xs font-mono text-amber-300">
+              Partial outbox view: {outboxWarning}
+            </div>
+          )}
+
+          <div className="rounded-xl border border-zinc-800/90 bg-[#111115] overflow-hidden">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="border-b border-zinc-800/80 text-[11px] font-mono uppercase tracking-wider text-zinc-500 bg-zinc-950/60">
+                    <th className="px-4 py-3">Event Type</th>
+                    <th className="px-4 py-3">Aggregate</th>
+                    <th className="px-4 py-3">Source Service</th>
+                    <th className="px-4 py-3">Status</th>
+                    <th className="px-4 py-3">Attempts</th>
+                    <th className="px-4 py-3">Published</th>
+                    <th className="px-4 py-3">Created</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-zinc-800/60 text-xs">
+                  {(() => {
+                    const filtered = filterOutboxEvents(
+                      outboxEvents,
+                      outboxStatusFilter,
+                      outboxAggregateFilter
+                    );
+                    if (filtered.length === 0) {
+                      return (
+                        <tr>
+                          <td colSpan={7} className="px-4 py-10 text-center font-mono text-zinc-500">
+                            No Kafka outbox events match the selected filters.
+                          </td>
+                        </tr>
+                      );
+                    }
+                    return filtered.map((ev) => (
+                      <tr
+                        key={`${ev.sourceService}:${ev.id}`}
+                        onClick={() =>
+                          setInspected({
+                            title: `Outbox ${ev.eventType} (${ev.sourceService})`,
+                            data: ev,
+                          })
+                        }
+                        className="hover:bg-zinc-900/60 cursor-pointer transition"
+                      >
+                        <td className="px-4 py-3 font-mono text-indigo-300">
+                          <div>{ev.eventType}</div>
+                          {ev.lastError && (
+                            <div className="text-[10px] text-rose-400 truncate max-w-xs">
+                              {ev.lastError}
+                            </div>
+                          )}
+                        </td>
+                        <td className="px-4 py-3 font-mono text-zinc-300">
+                          <div>{ev.aggregateType}</div>
+                          <div className="text-[10px] text-zinc-500">
+                            {ev.aggregateId.slice(0, 12)}...
+                          </div>
+                        </td>
+                        <td className="px-4 py-3 font-mono text-zinc-400">{ev.sourceService}</td>
+                        <td className="px-4 py-3">
+                          <StatusBadge status={ev.status} />
+                        </td>
+                        <td className="px-4 py-3 font-mono text-zinc-400">{ev.attempts}</td>
+                        <td className="px-4 py-3 font-mono text-zinc-400">
+                          {ev.publishedAt ? formatDateTime(ev.publishedAt) : "—"}
+                        </td>
+                        <td className="px-4 py-3 font-mono text-zinc-500">
+                          {formatDateTime(ev.createdAt)}
+                        </td>
+                      </tr>
+                    ));
+                  })()}
+                </tbody>
+              </table>
+            </div>
           </div>
         </div>
       )}

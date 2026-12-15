@@ -3,6 +3,7 @@ package dev.pawan.rupixo.payment_service.controller;
 
 import dev.pawan.rupixo.common_lib.context.MerchantContext;
 import dev.pawan.rupixo.payment_service.dto.request.CreateRefundRequest;
+import dev.pawan.rupixo.payment_service.dto.response.RefundDetailResponse;
 import dev.pawan.rupixo.payment_service.dto.response.RefundResponse;
 import dev.pawan.rupixo.payment_service.service.RefundService;
 import jakarta.validation.Valid;
@@ -38,7 +39,7 @@ public class RefundController {
     }
 
     @GetMapping("/refunds/{refundId}")
-    public ResponseEntity<RefundResponse> getRefundById(@PathVariable UUID refundId) {
+    public ResponseEntity<RefundDetailResponse> getRefundById(@PathVariable UUID refundId) {
         return ResponseEntity.ok(refundService.getRefundById(merchantContext.getMerchantId(), refundId));
     }
 

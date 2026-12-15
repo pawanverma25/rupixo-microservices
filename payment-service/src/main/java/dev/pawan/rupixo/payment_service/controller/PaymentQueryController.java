@@ -1,6 +1,9 @@
 package dev.pawan.rupixo.payment_service.controller;
 
 import dev.pawan.rupixo.common_lib.context.MerchantContext;
+import dev.pawan.rupixo.common_lib.dto.OutboxEventView;
+import dev.pawan.rupixo.common_lib.enums.EventAggregateType;
+import dev.pawan.rupixo.common_lib.enums.OutboxStatus;
 import dev.pawan.rupixo.common_lib.enums.PaymentStatus;
 import dev.pawan.rupixo.payment_service.dto.response.PaymentDetailResponse;
 import dev.pawan.rupixo.payment_service.dto.response.PaymentResponse;
@@ -26,6 +29,13 @@ public class PaymentQueryController {
             @RequestParam(required = false) PaymentStatus status,
             @RequestParam(required = false) UUID orderId) {
         return ResponseEntity.ok(paymentService.listPayments(merchantContext.getMerchantId(), status, orderId));
+    }
+
+    @GetMapping("/outbox")
+    public ResponseEntity<List<OutboxEventView>> listOutbox(
+            @RequestParam(required = false) OutboxStatus status,
+            @RequestParam(required = false) EventAggregateType aggregateType) {
+        return ResponseEntity.ok(paymentService.listOutboxEvents(merchantContext.getMerchantId(), status, aggregateType));
     }
 
     @GetMapping("/{paymentId}")

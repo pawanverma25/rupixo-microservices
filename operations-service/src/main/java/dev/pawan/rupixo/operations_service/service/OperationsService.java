@@ -1,5 +1,8 @@
 package dev.pawan.rupixo.operations_service.service;
 
+import dev.pawan.rupixo.common_lib.dto.OutboxEventView;
+import dev.pawan.rupixo.common_lib.enums.EventAggregateType;
+import dev.pawan.rupixo.common_lib.enums.OutboxStatus;
 import dev.pawan.rupixo.operations_service.dto.response.DlqEventResponse;
 import dev.pawan.rupixo.operations_service.dto.response.SandboxSettlementTriggerResponse;
 import dev.pawan.rupixo.operations_service.dto.response.SettlementResponse;
@@ -20,4 +23,6 @@ public interface OperationsService {
     List<DlqEventResponse> listDlqEvents(UUID merchantId);
 
     DlqEventResponse replayDlqEvent(UUID merchantId, UUID dlqEventId);
+
+    List<OutboxEventView> listOutboxEvents(UUID merchantId, OutboxStatus status, EventAggregateType aggregateType);
 }

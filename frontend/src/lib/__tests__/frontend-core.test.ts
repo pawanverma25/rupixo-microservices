@@ -27,8 +27,9 @@ import {
   saveObservabilityOverrides,
 } from "../observability.ts";
 import { buildCheckoutPath, parseCheckoutLinkInput } from "../portal-routing.ts";
+import { filterOutboxEvents, mergeOutboxEvents } from "../outbox-utils.ts";
 import type { MerchantWorkspaceState } from "../workspace-store.ts";
-import type { ReceivedWebhookEvent } from "../types.ts";
+import type { OutboxEventResponse, ReceivedWebhookEvent } from "../types.ts";
 
 function makeJwt(payload: Record<string, unknown>): string {
   const header = Buffer.from(JSON.stringify({ alg: "HS256", typ: "JWT" })).toString("base64url");
@@ -825,4 +826,43 @@ test("parseCheckoutLinkInput and buildCheckoutPath validate checkout links clean
   }
   assert.equal(buildCheckoutPath("invalid", "tok_999").ok, false);
   assert.equal(buildCheckoutPath(validUuid, "   ").ok, false);
+});
+
+test("mergeOutboxEvents and filterOutboxEvents combine and filter service outboxes", () => {
+  const payEv: OutboxEventResponse = {
+    id: "ev-1",
+    sourceService: "payment-service",
+    aggregateType: "PAYMENT",
+    aggregateId: "pay-1",
+    eventType: "PAYMENT_STATUS_UPDATED",
+    status: "PUBLISHED",
+    attempts: 1,
+    lastError: null,
+    publishedAt: "2026-12-16T01:05:00Z",
+    createdAt: "2026-12-16T01:00:00Z",
+    payload: { merchantId: "m-1" },
+  };
+  const opsEv: OutboxEventResponse = {
+    id: "ev-2",
+    sourceService: "operations-service",
+    aggregateType: "SETTLEMENT",
+    aggregateId: "set-1",
+    eventType: "SETTLEMENT_PROCESSED",
+    status: "FAILED",
+    attempts: 2,
+    lastError: "Kafka timeout",
+    publishedAt: null,
+    createdAt: "2026-12-16T02:00:00Z",
+    payload: { merchantId: "m-1" },
+  };
+
+  const merged = mergeOutboxEvents([[payEv], [opsEv, payEv]]);
+  assert.equal(merged.length, 2);
+  assert.equal(merged[0].id, "ev-2");
+  assert.equal(merged[1].id, "ev-1");
+
+  assert.equal(filterOutboxEvents(merged, "ALL", "ALL").length, 2);
+  assert.equal(filterOutboxEvents(merged, "FAILED", "ALL").length, 1);
+  assert.equal(filterOutboxEvents(merged, "ALL", "PAYMENT")[0].id, "ev-1");
+  assert.equal(filterOutboxEvents(merged, "PUBLISHED", "SETTLEMENT").length, 0);
 });

@@ -7,16 +7,19 @@ import dev.pawan.rupixo.common_lib.exception.BusinessRuleViolationException;
 import dev.pawan.rupixo.common_lib.exception.ResourceNotFoundException;
 import dev.pawan.rupixo.common_lib.util.RandomizerUtil;
 import dev.pawan.rupixo.payment_service.dto.request.CreateRefundRequest;
+import dev.pawan.rupixo.payment_service.dto.response.RefundDetailResponse;
 import dev.pawan.rupixo.payment_service.dto.response.RefundResponse;
+import dev.pawan.rupixo.payment_service.dto.response.RefundTransitionResponse;
 import dev.pawan.rupixo.payment_service.entity.Payment;
 import dev.pawan.rupixo.payment_service.entity.Refund;
 import dev.pawan.rupixo.payment_service.mapper.RefundMapper;
 import dev.pawan.rupixo.payment_service.outbox.OutboxEventPublisher;
 import dev.pawan.rupixo.payment_service.repository.PaymentRepository;
 import dev.pawan.rupixo.payment_service.repository.RefundRepository;
+import dev.pawan.rupixo.payment_service.repository.RefundTransitionLogRepository;
 import dev.pawan.rupixo.payment_service.service.RefundService;
 import dev.pawan.rupixo.payment_service.statemachine.PaymentTransitionLogService;
-import dev.pawan.rupixo.payment_service.statemachine.RefundStateMachine;
+import dev.pawan.rupixo.payment_service.statemachine.RefundTransitionLogService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -35,7 +38,8 @@ public class RefundServiceImpl implements RefundService {
 
     private final PaymentRepository paymentRepository;
     private final RefundRepository refundRepository;
-    private final RefundStateMachine refundStateMachine;
+    private final RefundTransitionLogRepository refundTransitionLogRepository;
+    private final RefundTransitionLogService refundTransitionLogService;
     private final RefundMapper refundMapper;
     private final PaymentTransitionLogService paymentTransitionLogService;
     private final OutboxEventPublisher outboxEventPublisher;
@@ -91,6 +95,7 @@ public class RefundServiceImpl implements RefundService {
                 .build();
 
         refund = refundRepository.save(refund);
+        refundTransitionLogService.recordCreated(refund);
 
         Map<String, Object> payload = Map.of(
                 "refundId", refund.getId().toString(),
@@ -118,10 +123,37 @@ public class RefundServiceImpl implements RefundService {
 
     @Override
     @Transactional(readOnly = true)
-    public RefundResponse getRefundById(UUID merchantId, UUID refundId) {
+    public RefundDetailResponse getRefundById(UUID merchantId, UUID refundId) {
         Refund refund = refundRepository.findByIdAndMerchantId(refundId, merchantId)
                 .orElseThrow(() -> new ResourceNotFoundException("Refund", refundId));
-        return refundMapper.toResponse(refund);
+        List<RefundTransitionResponse> transitions = refundTransitionLogRepository
+                .findByRefund_IdOrderByOccurredAtAsc(refundId)
+                .stream()
+                .map(entry -> new RefundTransitionResponse(
+                        entry.getId(),
+                        entry.getFromStatus(),
+                        entry.getEvent(),
+                        entry.getToStatus(),
+                        entry.getActor(),
+                        entry.getOccurredAt()
+                ))
+                .toList();
+        return new RefundDetailResponse(
+                refund.getId(),
+                refund.getPayment().getId(),
+                refund.getMerchantId(),
+                refund.getAmount(),
+                refund.getStatus(),
+                refund.getGatewayReference(),
+                refund.getBankReference(),
+                refund.getErrorCode(),
+                refund.getErrorDescription(),
+                refund.getReason(),
+                refund.getNotes(),
+                refund.getProcessedAt(),
+                refund.getCreatedAt(),
+                transitions
+        );
     }
 
     @Override
@@ -152,8 +184,7 @@ public class RefundServiceImpl implements RefundService {
             return;
         }
 
-        RefundStatus nextStatus = refundStateMachine.transition(refund.getStatus(), RefundEvent.PROCESS_ATTEMPT);
-        refund.setStatus(nextStatus);
+        refundTransitionLogService.apply(refund, RefundEvent.PROCESS_ATTEMPT);
         refund.setGatewayReference("RFND_GW_" + RandomizerUtil.randomBase64(16));
 
         refundRepository.save(refund);
@@ -176,8 +207,7 @@ public class RefundServiceImpl implements RefundService {
                 .orElseThrow(() -> new ResourceNotFoundException("Payment", refund.getPayment().getId()));
 
         if (isSuccessful) {
-            RefundStatus nextStatus = refundStateMachine.transition(refund.getStatus(), RefundEvent.PROCESS_SUCCESS);
-            refund.setStatus(nextStatus);
+            refundTransitionLogService.apply(refund, RefundEvent.PROCESS_SUCCESS);
             refund.setBankReference(bankRef != null ? bankRef : "RFND_BNK_" + RandomizerUtil.randomBase64(16));
             refund.setProcessedAt(LocalDateTime.now());
             refundRepository.save(refund);
@@ -197,8 +227,7 @@ public class RefundServiceImpl implements RefundService {
             log.info("Refund {} PROCESSED successfully for payment {}. Payment status is now {}",
                     refundId, payment.getId(), payment.getStatus());
         } else {
-            RefundStatus nextStatus = refundStateMachine.transition(refund.getStatus(), RefundEvent.PROCESS_FAIL);
-            refund.setStatus(nextStatus);
+            refundTransitionLogService.apply(refund, RefundEvent.PROCESS_FAIL);
             refund.setErrorCode(errorCode != null ? errorCode : "REFUND_REJECTED");
             refund.setErrorDescription(errorDesc != null ? errorDesc : "Refund declined by banking network");
             refundRepository.save(refund);

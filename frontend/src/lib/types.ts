@@ -29,6 +29,12 @@ export type PaymentStatus =
 
 export type RefundStatus = "PENDING" | "PROCESSING" | "PROCESSED" | "FAILED";
 
+export type RefundEvent = "CREATED" | "PROCESS_ATTEMPT" | "PROCESS_SUCCESS" | "PROCESS_FAIL";
+
+export type OutboxStatus = "PENDING" | "PUBLISHED" | "FAILED";
+
+export type EventAggregateType = "PAYMENT" | "ORDER" | "REFUND" | "SETTLEMENT";
+
 export type CardBrand = "VISA" | "MASTERCARD" | "RUPAY" | "AMEX";
 
 export type SettlementStatus = "INITIATED" | "TRANSFER_PENDING" | "PROCESSED" | "FAILED";
@@ -226,6 +232,19 @@ export interface RefundResponse {
   createdAt: string;
 }
 
+export interface RefundTransitionResponse {
+  id: string;
+  fromStatus: RefundStatus | null;
+  event: RefundEvent;
+  toStatus: RefundStatus;
+  actor: PaymentActor | null;
+  occurredAt: string;
+}
+
+export interface RefundDetailResponse extends RefundResponse {
+  transitions: RefundTransitionResponse[];
+}
+
 export interface TokenizeRequest {
   pan: string;
   cvv: string;
@@ -393,4 +412,18 @@ export interface DlqEventResponse {
   movedAt: string | null;
   replayedAt: string | null;
   createdAt: string;
+}
+
+export interface OutboxEventResponse {
+  id: string;
+  sourceService: string;
+  aggregateType: EventAggregateType;
+  aggregateId: string;
+  eventType: string;
+  status: OutboxStatus;
+  attempts: number;
+  lastError: string | null;
+  publishedAt: string | null;
+  createdAt: string;
+  payload: Record<string, unknown>;
 }

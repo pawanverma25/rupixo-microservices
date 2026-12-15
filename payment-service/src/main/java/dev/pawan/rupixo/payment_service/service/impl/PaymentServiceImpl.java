@@ -1,7 +1,9 @@
 package dev.pawan.rupixo.payment_service.service.impl;
 
+import dev.pawan.rupixo.common_lib.dto.OutboxEventView;
 import dev.pawan.rupixo.common_lib.enums.EventAggregateType;
 import dev.pawan.rupixo.common_lib.enums.OrderStatus;
+import dev.pawan.rupixo.common_lib.enums.OutboxStatus;
 import dev.pawan.rupixo.common_lib.enums.PaymentEvent;
 import dev.pawan.rupixo.common_lib.enums.PaymentStatus;
 import dev.pawan.rupixo.common_lib.exception.ResourceNotFoundException;
@@ -17,6 +19,7 @@ import dev.pawan.rupixo.payment_service.gateway.dto.PaymentResult;
 import dev.pawan.rupixo.payment_service.mapper.PaymentMapper;
 import dev.pawan.rupixo.payment_service.outbox.OutboxEventPublisher;
 import dev.pawan.rupixo.payment_service.repository.OrderRepository;
+import dev.pawan.rupixo.payment_service.repository.OutboxEventRepository;
 import dev.pawan.rupixo.payment_service.repository.PaymentRepository;
 import dev.pawan.rupixo.payment_service.repository.PaymentTransitionLogRepository;
 import dev.pawan.rupixo.payment_service.saga.PaymentAuthorizationRecoder;
@@ -45,6 +48,7 @@ public class PaymentServiceImpl implements PaymentService {
     private final PaymentTransitionLogService paymentTransitionLogService;
     private final PaymentAuthorizationRecoder paymentAuthorizationRecoder;
     private final PaymentTransitionLogRepository paymentTransitionLogRepository;
+    private final OutboxEventRepository outboxEventRepository;
 
     private final OutboxEventPublisher outboxEventPublisher;
 
@@ -246,6 +250,29 @@ public class PaymentServiceImpl implements PaymentService {
                         logEntry.getToStatus(),
                         logEntry.getActor(),
                         logEntry.getOccurredAt()
+                ))
+                .toList();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<OutboxEventView> listOutboxEvents(UUID merchantId, OutboxStatus status, EventAggregateType aggregateType) {
+        return outboxEventRepository.findByMerchantIdOrderByCreatedAtDesc(merchantId.toString())
+                .stream()
+                .filter(ev -> status == null || ev.getStatus() == status)
+                .filter(ev -> aggregateType == null || ev.getAggregateType() == aggregateType)
+                .map(ev -> new OutboxEventView(
+                        ev.getId(),
+                        "payment-service",
+                        ev.getAggregateType(),
+                        ev.getAggregateId(),
+                        ev.getEventType(),
+                        ev.getStatus(),
+                        ev.getAttempts(),
+                        ev.getLastError(),
+                        ev.getPublishedAt(),
+                        ev.getCreatedAt(),
+                        ev.getPayload()
                 ))
                 .toList();
     }

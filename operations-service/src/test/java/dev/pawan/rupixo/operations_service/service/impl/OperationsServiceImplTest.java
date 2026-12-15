@@ -1,11 +1,16 @@
 package dev.pawan.rupixo.operations_service.service.impl;
 
+import dev.pawan.rupixo.common_lib.dto.OutboxEventView;
+import dev.pawan.rupixo.common_lib.enums.EventAggregateType;
+import dev.pawan.rupixo.common_lib.enums.OutboxStatus;
 import dev.pawan.rupixo.common_lib.enums.WebhookEventStatus;
 import dev.pawan.rupixo.common_lib.exception.BusinessRuleViolationException;
 import dev.pawan.rupixo.operations_service.dto.response.DlqEventResponse;
 import dev.pawan.rupixo.operations_service.entity.DlqEvent;
+import dev.pawan.rupixo.operations_service.entity.OutboxEvent;
 import dev.pawan.rupixo.operations_service.entity.WebhookEvent;
 import dev.pawan.rupixo.operations_service.repository.DlqEventRepository;
+import dev.pawan.rupixo.operations_service.repository.OutboxEventRepository;
 import dev.pawan.rupixo.operations_service.repository.SettlementPaymentRepository;
 import dev.pawan.rupixo.operations_service.repository.SettlementRepository;
 import dev.pawan.rupixo.operations_service.repository.WebhookEventRepository;
@@ -35,6 +40,7 @@ class OperationsServiceImplTest {
     private SettlementPaymentRepository settlementPaymentRepository;
     private WebhookEventRepository webhookEventRepository;
     private DlqEventRepository dlqEventRepository;
+    private OutboxEventRepository outboxEventRepository;
     private SettlementTransactionExecutor settlementTransactionExecutor;
     private WebhookDeliveryExecutor webhookDeliveryExecutor;
     private PlatformTransactionManager transactionManager;
@@ -46,6 +52,7 @@ class OperationsServiceImplTest {
         settlementPaymentRepository = mock(SettlementPaymentRepository.class);
         webhookEventRepository = mock(WebhookEventRepository.class);
         dlqEventRepository = mock(DlqEventRepository.class);
+        outboxEventRepository = mock(OutboxEventRepository.class);
         settlementTransactionExecutor = mock(SettlementTransactionExecutor.class);
         webhookDeliveryExecutor = mock(WebhookDeliveryExecutor.class);
         transactionManager = mock(PlatformTransactionManager.class);
@@ -57,6 +64,7 @@ class OperationsServiceImplTest {
                 settlementPaymentRepository,
                 webhookEventRepository,
                 dlqEventRepository,
+                outboxEventRepository,
                 settlementTransactionExecutor,
                 webhookDeliveryExecutor,
                 new TransactionTemplate(transactionManager)
@@ -122,5 +130,39 @@ class OperationsServiceImplTest {
         assertThrows(BusinessRuleViolationException.class,
                 () -> operationsService.replayDlqEvent(merchantId, dlqEventId));
         verifyNoInteractions(webhookDeliveryExecutor);
+    }
+
+    @Test
+    void listOutboxEventsFiltersByStatusAndAggregateType() {
+        UUID merchantId = UUID.randomUUID();
+        OutboxEvent published = OutboxEvent.builder()
+                .id(UUID.randomUUID())
+                .aggregateType(EventAggregateType.SETTLEMENT)
+                .aggregateId(UUID.randomUUID())
+                .eventType("SETTLEMENT_PROCESSED")
+                .payload(Map.of("merchantId", merchantId.toString()))
+                .status(OutboxStatus.PUBLISHED)
+                .attempts(1)
+                .build();
+        OutboxEvent failed = OutboxEvent.builder()
+                .id(UUID.randomUUID())
+                .aggregateType(EventAggregateType.SETTLEMENT)
+                .aggregateId(UUID.randomUUID())
+                .eventType("SETTLEMENT_FAILED")
+                .payload(Map.of("merchantId", merchantId.toString()))
+                .status(OutboxStatus.FAILED)
+                .attempts(3)
+                .lastError("Broker unavailable")
+                .build();
+
+        when(outboxEventRepository.findByMerchantIdOrderByCreatedAtDesc(merchantId.toString()))
+                .thenReturn(java.util.List.of(published, failed));
+
+        java.util.List<OutboxEventView> filtered = operationsService.listOutboxEvents(
+                merchantId, OutboxStatus.FAILED, EventAggregateType.SETTLEMENT);
+
+        assertEquals(1, filtered.size());
+        assertEquals("operations-service", filtered.getFirst().sourceService());
+        assertEquals("SETTLEMENT_FAILED", filtered.getFirst().eventType());
     }
 }

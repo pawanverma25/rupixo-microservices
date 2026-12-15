@@ -1,5 +1,8 @@
 package dev.pawan.rupixo.payment_service.service;
 
+import dev.pawan.rupixo.common_lib.dto.OutboxEventView;
+import dev.pawan.rupixo.common_lib.enums.EventAggregateType;
+import dev.pawan.rupixo.common_lib.enums.OutboxStatus;
 import dev.pawan.rupixo.common_lib.enums.PaymentStatus;
 import dev.pawan.rupixo.payment_service.dto.request.PaymentInitRequest;
 import dev.pawan.rupixo.payment_service.dto.response.PaymentDetailResponse;
@@ -21,4 +24,6 @@ public interface PaymentService {
     PaymentDetailResponse getPaymentDetail(UUID merchantId, UUID paymentId);
 
     List<PaymentTransitionResponse> getTransitions(UUID merchantId, UUID paymentId);
+
+    List<OutboxEventView> listOutboxEvents(UUID merchantId, OutboxStatus status, EventAggregateType aggregateType);
 }

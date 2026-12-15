@@ -12,17 +12,21 @@ import type {
   CreateRefundRequest,
   CustomerResponse,
   DlqEventResponse,
+  EventAggregateType,
   LoginRequest,
   MerchantProfileResponse,
   MerchantResponse,
   MerchantSignupRequest,
   OrderResponse,
   OrderStatus,
+  OutboxEventResponse,
+  OutboxStatus,
   PaymentDetailResponse,
   PaymentInitRequest,
   PaymentResponse,
   PaymentStatus,
   PaymentTransitionResponse,
+  RefundDetailResponse,
   RefundResponse,
   SandboxSettlementTriggerResponse,
   SessionUser,
@@ -313,7 +317,7 @@ export const rupixoApi = {
     }),
 
   getRefundById: (refundId: string, opts?: GatewayCallOptions) =>
-    callGateway<RefundResponse>(`/v1/payments/refunds/${refundId}`, {
+    callGateway<RefundDetailResponse>(`/v1/payments/refunds/${refundId}`, {
       ...opts,
       method: "GET",
     }),
@@ -469,6 +473,40 @@ export const rupixoApi = {
       ...opts,
       method: "POST",
     }),
+
+  listPaymentOutbox: (
+    params?: { status?: OutboxStatus; aggregateType?: EventAggregateType },
+    opts?: GatewayCallOptions
+  ) => {
+    const query = new URLSearchParams();
+    if (params?.status) query.set("status", params.status);
+    if (params?.aggregateType) query.set("aggregateType", params.aggregateType);
+    const qs = query.toString();
+    return callGateway<OutboxEventResponse[]>(
+      qs ? `/v1/payments/outbox?${qs}` : "/v1/payments/outbox",
+      {
+        ...opts,
+        method: "GET",
+      }
+    );
+  },
+
+  listOperationsOutbox: (
+    params?: { status?: OutboxStatus; aggregateType?: EventAggregateType },
+    opts?: GatewayCallOptions
+  ) => {
+    const query = new URLSearchParams();
+    if (params?.status) query.set("status", params.status);
+    if (params?.aggregateType) query.set("aggregateType", params.aggregateType);
+    const qs = query.toString();
+    return callGateway<OutboxEventResponse[]>(
+      qs ? `/v1/operations/outbox?${qs}` : "/v1/operations/outbox",
+      {
+        ...opts,
+        method: "GET",
+      }
+    );
+  },
 
   listWebhookDeliveries: (opts?: GatewayCallOptions) =>
     callGateway<WebhookDeliveryLogResponse[]>("/v1/operations/webhook-deliveries", {

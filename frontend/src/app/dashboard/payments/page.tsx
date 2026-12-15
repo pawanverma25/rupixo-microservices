@@ -15,6 +15,7 @@ import { formatDateTime, formatMoney } from "@/lib/format";
 import type {
   PaymentDetailResponse,
   PaymentResponse,
+  RefundDetailResponse,
   RefundResponse,
 } from "@/lib/types";
 import { StatusBadge } from "@/components/StatusBadge";
@@ -34,6 +35,10 @@ export default function PaymentsPage() {
   const [detailLoading, setDetailLoading] = useState(false);
   const [paymentRefunds, setPaymentRefunds] = useState<RefundResponse[]>([]);
   const [capturing, setCapturing] = useState(false);
+
+  // Refund detail drawer
+  const [selectedRefund, setSelectedRefund] = useState<RefundDetailResponse | null>(null);
+  const [refundDetailLoading, setRefundDetailLoading] = useState(false);
 
   // Refund form
   const [refundAmountRupees, setRefundAmountRupees] = useState("");
@@ -97,6 +102,7 @@ export default function PaymentsPage() {
   }, []);
 
   const openPaymentInspector = async (paymentId: string) => {
+    setSelectedRefund(null);
     setDetailLoading(true);
     setError(null);
     try {
@@ -115,6 +121,24 @@ export default function PaymentsPage() {
       );
     } finally {
       setDetailLoading(false);
+    }
+  };
+
+  const openRefundInspector = async (refundId: string) => {
+    setSelectedDetail(null);
+    setRefundDetailLoading(true);
+    setError(null);
+    try {
+      const res = await rupixoApi.getRefundById(refundId, gatewayOptions());
+      setSelectedRefund(res.data);
+    } catch (err) {
+      setError(
+        err instanceof RupixoApiError
+          ? `${err.errorCode}: ${err.errorDescription}`
+          : "Failed to load refund details."
+      );
+    } finally {
+      setRefundDetailLoading(false);
     }
   };
 
@@ -302,7 +326,7 @@ export default function PaymentsPage() {
                   refunds.map((r) => (
                     <tr
                       key={r.id}
-                      onClick={() => void openPaymentInspector(r.paymentId)}
+                      onClick={() => void openRefundInspector(r.id)}
                       className="hover:bg-zinc-900/60 cursor-pointer transition"
                     >
                       <td className="px-4 py-3 font-mono text-violet-300">
@@ -453,20 +477,121 @@ export default function PaymentsPage() {
                   Refunds ({paymentRefunds.length})
                 </div>
                 {paymentRefunds.map((r) => (
-                  <div
+                  <button
                     key={r.id}
-                    className="rounded-lg border border-zinc-800 bg-[#111115] p-3 flex items-center justify-between text-xs"
+                    type="button"
+                    onClick={() => void openRefundInspector(r.id)}
+                    className="w-full text-left rounded-lg border border-zinc-800 bg-[#111115] hover:bg-zinc-900/70 p-3 flex items-center justify-between text-xs transition"
                   >
                     <div className="font-mono text-zinc-300">
-                      {formatMoney(r.amount.amountUnits, r.amount.currency)} · {r.reason}
+                      {formatMoney(r.amount.amountUnits, r.amount.currency)} · {r.reason || r.id.slice(0, 8)}
                     </div>
                     <StatusBadge status={r.status} />
-                  </div>
+                  </button>
                 ))}
               </div>
             )}
 
             <JsonViewer data={selectedDetail} title="Raw Payment Payload" />
+          </div>
+        ) : null}
+      </SlideOverDrawer>
+
+      {/* Refund Inspector Slide-Over Drawer */}
+      <SlideOverDrawer
+        open={Boolean(selectedRefund) || refundDetailLoading}
+        onClose={() => setSelectedRefund(null)}
+        title="Refund State Machine & Inspector"
+        subtitle={selectedRefund?.id}
+        widthClass="max-w-2xl"
+      >
+        {refundDetailLoading && !selectedRefund ? (
+          <div className="py-12 text-center font-mono text-xs text-zinc-500">
+            <Loader2 className="w-5 h-5 animate-spin inline mr-2" />
+            Loading refund state transitions...
+          </div>
+        ) : selectedRefund ? (
+          <div className="space-y-5">
+            <div className="rounded-xl border border-zinc-800 bg-[#111115] p-4 flex items-center justify-between gap-4">
+              <div>
+                <div className="text-2xl font-mono font-semibold text-zinc-50">
+                  {formatMoney(selectedRefund.amount.amountUnits, selectedRefund.amount.currency)}
+                </div>
+                <div className="text-xs font-mono text-zinc-400 mt-1">
+                  Reason: {selectedRefund.reason || "—"}
+                </div>
+              </div>
+              <StatusBadge status={selectedRefund.status} />
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs font-mono">
+              <div className="rounded-lg border border-zinc-800 bg-[#111115] p-3 space-y-1">
+                <div className="text-[11px] uppercase text-zinc-500">Gateway Ref</div>
+                <div className="text-zinc-200 truncate">
+                  {selectedRefund.gatewayReference || "Pending processor assignment"}
+                </div>
+              </div>
+              <div className="rounded-lg border border-zinc-800 bg-[#111115] p-3 space-y-1">
+                <div className="text-[11px] uppercase text-zinc-500">Bank Ref</div>
+                <div className="text-zinc-200 truncate">
+                  {selectedRefund.bankReference || "Pending bank settlement"}
+                </div>
+              </div>
+            </div>
+
+            {selectedRefund.errorCode && (
+              <div className="rounded-lg border border-rose-500/30 bg-rose-500/10 p-3 text-xs font-mono text-rose-300 space-y-1">
+                <div className="font-semibold">{selectedRefund.errorCode}</div>
+                {selectedRefund.errorDescription && (
+                  <div className="text-rose-200/80">{selectedRefund.errorDescription}</div>
+                )}
+              </div>
+            )}
+
+            <button
+              type="button"
+              onClick={() => void openPaymentInspector(selectedRefund.paymentId)}
+              className="w-full py-2 px-4 rounded-lg border border-zinc-800 bg-zinc-900 hover:bg-zinc-800 text-xs font-mono text-indigo-300 inline-flex items-center justify-center gap-2 transition"
+            >
+              <span>Inspect Parent Payment ({selectedRefund.paymentId.slice(0, 12)}...)</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </button>
+
+            {/* RefundTransitionLog Timeline */}
+            <div className="rounded-xl border border-zinc-800 bg-[#111115] p-4 space-y-3">
+              <div className="text-xs font-mono uppercase tracking-wider text-zinc-400">
+                RefundTransitionLog Timeline ({selectedRefund.transitions?.length ?? 0})
+              </div>
+              {!selectedRefund.transitions || selectedRefund.transitions.length === 0 ? (
+                <div className="text-xs font-mono text-zinc-500 py-2">
+                  No refund transition rows recorded (current state: {selectedRefund.status}).
+                </div>
+              ) : (
+                <div className="space-y-3 border-l border-zinc-800 pl-4 ml-1">
+                  {selectedRefund.transitions.map((t) => (
+                    <div key={t.id} className="relative space-y-1">
+                      <span className="w-2 h-2 rounded-full bg-violet-400 absolute -left-[21px] top-1.5" />
+                      <div className="flex flex-wrap items-center gap-1.5 text-xs font-mono">
+                        <span className="text-zinc-400">{t.fromStatus ?? "INIT"}</span>
+                        <ArrowRight className="w-3 h-3 text-zinc-600" />
+                        <span className="px-1.5 py-0.5 rounded bg-violet-500/15 text-violet-300 border border-violet-500/25">
+                          {t.event}
+                        </span>
+                        <ArrowRight className="w-3 h-3 text-zinc-600" />
+                        <StatusBadge status={t.toStatus} />
+                      </div>
+                      <div className="text-[11px] font-mono text-zinc-500 flex items-center gap-2">
+                        <Clock className="w-3 h-3" />
+                        <span>{formatDateTime(t.occurredAt)}</span>
+                        {t.actor && <span>· Actor: {t.actor}</span>}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <JsonViewer data={selectedRefund} title="Raw Refund Payload" />
           </div>
         ) : null}
       </SlideOverDrawer>

@@ -1,6 +1,9 @@
 package dev.pawan.rupixo.operations_service.controller;
 
 import dev.pawan.rupixo.common_lib.context.MerchantContext;
+import dev.pawan.rupixo.common_lib.dto.OutboxEventView;
+import dev.pawan.rupixo.common_lib.enums.EventAggregateType;
+import dev.pawan.rupixo.common_lib.enums.OutboxStatus;
 import dev.pawan.rupixo.operations_service.dto.response.DlqEventResponse;
 import dev.pawan.rupixo.operations_service.dto.response.SandboxSettlementTriggerResponse;
 import dev.pawan.rupixo.operations_service.dto.response.SettlementResponse;
@@ -49,5 +52,12 @@ public class OperationsController {
     @PostMapping("/dlq/{dlqEventId}/replay")
     public ResponseEntity<DlqEventResponse> replayDlqEvent(@PathVariable UUID dlqEventId) {
         return ResponseEntity.ok(operationsService.replayDlqEvent(merchantContext.getMerchantId(), dlqEventId));
+    }
+
+    @GetMapping("/outbox")
+    public ResponseEntity<List<OutboxEventView>> listOutbox(
+            @RequestParam(required = false) OutboxStatus status,
+            @RequestParam(required = false) EventAggregateType aggregateType) {
+        return ResponseEntity.ok(operationsService.listOutboxEvents(merchantContext.getMerchantId(), status, aggregateType));
     }
 }

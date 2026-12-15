@@ -141,9 +141,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               {health?.reachable ? `Online · ${health.latencyMs}ms` : "Offline / Unreachable"}
             </span>
           </div>
-          <div className="font-mono text-[10px] text-zinc-500 truncate">
-            {health?.gatewayUrl ?? "http://localhost:8080"}
-          </div>
         </div>
 
         {user && (

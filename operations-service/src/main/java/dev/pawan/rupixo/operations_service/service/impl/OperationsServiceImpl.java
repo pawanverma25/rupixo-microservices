@@ -1,5 +1,8 @@
 package dev.pawan.rupixo.operations_service.service.impl;
 
+import dev.pawan.rupixo.common_lib.dto.OutboxEventView;
+import dev.pawan.rupixo.common_lib.enums.EventAggregateType;
+import dev.pawan.rupixo.common_lib.enums.OutboxStatus;
 import dev.pawan.rupixo.common_lib.enums.WebhookEventStatus;
 import dev.pawan.rupixo.common_lib.exception.BusinessRuleViolationException;
 import dev.pawan.rupixo.common_lib.exception.ResourceNotFoundException;
@@ -13,6 +16,7 @@ import dev.pawan.rupixo.operations_service.entity.SettlementPayment;
 import dev.pawan.rupixo.operations_service.entity.SettlementPaymentId;
 import dev.pawan.rupixo.operations_service.entity.WebhookEvent;
 import dev.pawan.rupixo.operations_service.repository.DlqEventRepository;
+import dev.pawan.rupixo.operations_service.repository.OutboxEventRepository;
 import dev.pawan.rupixo.operations_service.repository.SettlementPaymentRepository;
 import dev.pawan.rupixo.operations_service.repository.SettlementRepository;
 import dev.pawan.rupixo.operations_service.repository.WebhookEventRepository;
@@ -38,6 +42,7 @@ public class OperationsServiceImpl implements OperationsService {
     private final SettlementPaymentRepository settlementPaymentRepository;
     private final WebhookEventRepository webhookEventRepository;
     private final DlqEventRepository dlqEventRepository;
+    private final OutboxEventRepository outboxEventRepository;
     private final SettlementTransactionExecutor settlementTransactionExecutor;
     private final WebhookDeliveryExecutor webhookDeliveryExecutor;
     private final TransactionTemplate transactionTemplate;
@@ -145,6 +150,29 @@ public class OperationsServiceImpl implements OperationsService {
         }
 
         return prepared.response();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<OutboxEventView> listOutboxEvents(UUID merchantId, OutboxStatus status, EventAggregateType aggregateType) {
+        return outboxEventRepository.findByMerchantIdOrderByCreatedAtDesc(merchantId.toString())
+                .stream()
+                .filter(ev -> status == null || ev.getStatus() == status)
+                .filter(ev -> aggregateType == null || ev.getAggregateType() == aggregateType)
+                .map(ev -> new OutboxEventView(
+                        ev.getId(),
+                        "operations-service",
+                        ev.getAggregateType(),
+                        ev.getAggregateId(),
+                        ev.getEventType(),
+                        ev.getStatus(),
+                        ev.getAttempts(),
+                        ev.getLastError(),
+                        ev.getPublishedAt(),
+                        ev.getCreatedAt(),
+                        ev.getPayload()
+                ))
+                .toList();
     }
 
     private SettlementResponse toSettlementResponse(Settlement settlement, List<UUID> paymentIds) {
