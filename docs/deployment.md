@@ -138,7 +138,7 @@ Every microservice has a multi-stage `Dockerfile` (`eclipse-temurin:25-jdk` buil
 - **NetBanking (`payment-service` `NetBankingPaymentProcessor`)**:
   - `BANK: "BANK_CODE_FAIL"` → `BANK_REJECTED`
   - Any other bank code → `Pending` (`NBK_PROCESSOR_*`), resolved by `BankCallbackSimulator`.
-- **Webhook Test Receiver**: Use `POST /webhook/success` directly on `operations-service` (`http://localhost:9020/webhook/success`, returns `204`; note `GatewayRoutesConfig` does not map `/webhook/**` by default) or the Next.js receiver at `/api/webhook-receiver` (supports `?secret=` HMAC verification).
+- **Webhook Test Receiver**: Use `POST /webhook/success` directly on `operations-service` (`http://localhost:9020/webhook/success`, returns `204`; note `GatewayRoutesConfig` does not map `/webhook/**` by default) or the Next.js receiver at `/api/webhook-receiver` (supports `?secret=` HMAC verification). Because `WebhookUrlValidator` defaults to `app.webhook.require-https=true` and `app.webhook.allow-private-targets=false`, override both to `false`/`true` respectively in local dev config when targeting `http://localhost`.
 
 ### Operational Notes
 - **External Config Repo & Gateway Routing**: Services import configuration from `config-service` (`https://github.com/pawanverma25/rupixo-config`). Ensure `GITHUB_TOKEN` is set and `prod` properties resolve Docker service names (`postgres-merchant`, `postgres-operations`, `postgres-payment`, `postgres-vault`, `redis`, `kafka`, `eureka-service`) when running in Compose (`docker-compose.prod.yml` also passes `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASS`, and `*_DB_NAME` explicitly to each domain service). [GatewayRoutesConfig.java](../api-gateway-service/src/main/java/dev/pawan/rupixo/api_gateway_service/config/GatewayRoutesConfig.java) defines explicit routes for `merchant-service` (`/v1/auth/**`, `/v1/merchants/**`), `vault-service` (`/v1/vault/**`), `operations-service` (`/v1/operations/**`), and `payment-service` (`/v1/orders/**`, `/v1/payment/**`, `/v1/payments/**`, `/v1/checkout/**`), while `GatewayAuthFilter` blocks `/internal/**` externally with `403 Forbidden`.
@@ -175,6 +175,8 @@ app:
     outbox:
       poll-interval-ms: 5000
   webhook:
+    require-https: true               # Override to false for local http:// testing
+    allow-private-targets: false      # Override to true for local localhost/private testing
     delivery:
       redis-key: webhook-retry
 ```

@@ -29,8 +29,12 @@ This document explains how `rupixo-microservices` orchestrates authentication, d
 
 All external traffic enters through `api-gateway-service` (`:8080`, Spring Cloud Gateway Server WebMVC).
 
-- **Header Sanitization (`GatewayAuthFilter`)**: Runs at `Ordered.HIGHEST_PRECEDENCE + 1` and wraps every request in `HeaderAugmentingRequestWrapper`, which **strips any client-supplied protected identity headers** (`X-Merchant-Id`, `X-Key-Id`, `X-User-Role`, `X-Environment`) case-insensitively before routing.
-- **Public Routes (`RoutesMatcher`)**: `/v1/checkout/**`, `/v1/auth/signup`, and `/v1/auth/login` (built-in) plus any paths configured in `app.security.public-routes` (`SecurityRouteProperties`) bypass authentication while still stripping spoofed headers.
+- **Servlet Filter Ordering**:
+  1. `RequestContextFilter` (`Ordered.HIGHEST_PRECEDENCE`): Initializes Spring's `RequestContextHolder` before `@RequestScope` beans are resolved.
+  2. `GatewayAuthFilter` (`Ordered.HIGHEST_PRECEDENCE + 1`, `api-gateway-service`): Wraps every request in `HeaderAugmentingRequestWrapper`, which **strips any client-supplied protected identity headers** (`X-Merchant-Id`, `X-Key-Id`, `X-User-Role`, `X-Environment`) case-insensitively before routing, and rejects any `/internal/**` path (including `*/internal/*`) with `403 Forbidden`.
+  3. `MerchantContextFilter` (`Ordered.HIGHEST_PRECEDENCE + 2`, `common-lib`): Reconstructs `@RequestScope MerchantContext` in downstream services from trusted gateway headers when `app.security.trust-inbound-headers=true` (`api-gateway-service` explicitly sets `app.security.trust-inbound-headers: false`).
+  4. `IdempotencyFilter` (`Ordered.HIGHEST_PRECEDENCE + 3`, `common-lib`): Runs after `MerchantContextFilter` so `merchantId` is available for `{merchantId}:{X-Idempotency-Key}` scoping (`api-gateway-service` sets `app.idempotency.enabled: false` so idempotency is enforced at the downstream domain services).
+- **Public Routes & Auth-Mode Enforcement (`GatewayAuthFilter` + `RoutesMatcher`)**: `/v1/checkout/**`, `/v1/auth/signup`, and `/v1/auth/login` (built-in) plus any paths configured in `app.security.public-routes` (`SecurityRouteProperties`) bypass authentication while still stripping spoofed headers. `GatewayAuthFilter` (`isJwtAllowed` / `isApiKeyAllowed`, backed by `RoutesMatcher.isJwtProtected`, `isApiKeyProtected`, `hasJwtRoutes`, and `hasApiKeyRoutes`) enforces `jwt-routes` and `api-key-routes`: presenting a `Basic` API key on a JWT-only route or a `Bearer` JWT on an API-key-only route is rejected with `403 Forbidden`.
 - **Explicit Gateway Routing (`GatewayRoutesConfig`)**: Routes `/v1/auth/**` & `/v1/merchants/**` → `merchant-service`, `/v1/vault/**` → `vault-service`, `/v1/operations/**` → `operations-service`, and `/v1/orders/**`, `/v1/payment/**`, `/v1/payments/**`, `/v1/checkout/**` → `payment-service` via Eureka load-balancing.
 - **Bearer Auth (`JwtAuthHandler` + `JwtVerifier`)**: Verifies HMAC-SHA JWTs signed with `${jwt.secret-key}` and injects `X-Merchant-Id` and `X-User-Role`.
 - **Basic Auth (`ApiKeyAuthHandler`)**:
@@ -38,8 +42,8 @@ All external traffic enters through `api-gateway-service` (`:8080`, Spring Cloud
   - Looks up key metadata in Redis (`api-key:<keyId>`, 5-minute TTL), falling back to `ApiKeyLookupClient`.
   - Verifies `enabled` status and BCrypt secret (or `previousKeySecretHash` while `gracePeriodExpiresAt` is active, caching verified `(keyId, hash, sha256(secret))` in Redis `apikey:secret-verified:*` for 30s).
   - Injects `X-Merchant-Id`, `X-Environment`, and `X-Key-Id`.
-- **Sliding-Window Rate Limiting**: Evaluated only on **API-key authenticated requests** using `RateLimiter` key `"apikey:" + keyId` (default `60` requests per 60s via `app.rate-limit.use-case.api-key.requests-per-minute`). Sets `X-RateLimit-Limit` and `X-RateLimit-Remaining`, and throws `RateLimitExceededException` (`429 Too Many Requests` with `Retry-After`) when exceeded.
-- **Downstream Context**: Downstream services reconstruct `@RequestScope MerchantContext` via `MerchantContextFilter` (`common-lib`) from the trusted gateway headers.
+- **Sliding-Window Rate Limiting**: Evaluated only on **API-key authenticated requests** using `RateLimiter` key `"apikey:" + keyId` (default `60` requests per 60s via `app.rate-limit.use-case.api-key.requests-per-minute`). Sets `X-RateLimit-Limit` and `X-RateLimit-Remaining`, and throws `RateLimitExceededException` (`429 Too Many Requests` with `Retry-After` normalized in whole seconds) when exceeded.
+- **Unified Exception Handling (`GlobalExceptionHandler`)**: Auto-configured as a `@RestControllerAdvice` `@Bean` from `common-lib` so all domain services share a consistent `ErrorResponse` contract.
 
 ---
 
@@ -65,7 +69,7 @@ All external traffic enters through `api-gateway-service` (`:8080`, Spring Cloud
 1. **DB Idempotency Check**: Verifies whether `(merchantId, idempotencyKey)` already exists in `payment_db` (complementing Redis `IdempotencyFilter`).
 2. **TX1 (`recordPayment`)**: Acquires a pessimistic write lock (`findByIdAndMerchantIdForUpdate`) on `OrderRecord`, rejects `PAID` or `CANCELLED` orders, updates order status to `ATTEMPTED` (`attempts++`), creates `Payment` (`CREATED`), and transitions `CREATED -> AUTHORIZING` via `PaymentTransitionLogService.apply` (`PaymentStateMachine` + `PaymentTransitionLog`).
 3. **External Adapter Dispatch**: Outside any DB transaction, `PaymentGatewayAdapterRouter` selects:
-   - **`CardPaymentAdapter`** (`CARD`, guarded by `@CircuitBreaker` + `@Retry` on `vault-service`): Calls `VaultServiceClient.charge(token, amount)`. `vault-service` decrypts DEK → PAN, submits to `CardPaymentProcessor` under a Resilience4j thread-pool `@Bulkhead` (5s timeout), and **zeros `panBytes` in memory (`Arrays.fill(panBytes, (byte) 0)`)** inside `finally`.
+   - **`CardPaymentAdapter`** (`CARD`, guarded by `@CircuitBreaker` + `@Retry` on `vault-service`): Calls `VaultServiceClient.charge` with `VaultChargeRequest(paymentId, merchantId, token, amount, methodDetails)`. `VaultServiceImpl.charge` requires `merchantId` and queries `findByTokenAndMerchantAndRevokedAtIsNull(token, merchantId)` to prevent cross-merchant card token IDOR, decrypts DEK → PAN, submits to `CardPaymentProcessor` under a Resilience4j thread-pool `@Bulkhead` (5s timeout), and **zeros `panBytes` in memory (`Arrays.fill(panBytes, (byte) 0)`)** inside `finally`.
    - **`UPIPaymentAdapter`** (`UPI`): Routes to `UPIPaymentProcessor` (reads `methodDetails.vpa`).
    - **`NetBankingPaymentAdapter`** (`NET_BANKING`): Routes to `NetBankingPaymentProcessor` (reads `methodDetails.BANK`, e.g., `{ "BANK": "HDFC" }`).
 4. **TX2 (`applyGatewayResponse`) / Compensation**: Persists `processorReference` and emits `PAYMENT_INITIATED` to `OutboxEvent` (or calls `compensateForPaymentFailure` to mark `AUTHORIZING -> FAILED` on adapter exception).
@@ -76,15 +80,15 @@ All external traffic enters through `api-gateway-service` (`:8080`, Spring Cloud
 
 ### Phase 5: Auto-Capture & Transactional Outbox Publishing
 1. **Authorization Resolution**: `BankCallbackSimulator` invokes `PaymentServiceImpl.resolveAuthorization()`, locking `Payment` (`findByIdForUpdate`) and transitioning `AUTHORIZING -> AUTHORIZED`.
-2. **Immediate Auto-Capture**: `resolveAuthorization` immediately transitions `AUTHORIZED -> CAPTURING`, calls `paymentAdapterRouter.capture()`, transitions to `CAPTURED`, marks `OrderRecord` as `PAID`, and writes `PAYMENT_STATUS_UPDATED` to `OutboxEvent`. (Manual capture is also exposed via `POST /v1/payment/{paymentId}/capture`.)
-3. **Outbox Poller (`OutboxPoller`)**: Runs every `5s` (`app.kafka.outbox.poll-interval-ms`, ShedLock `payment-outbox-poller`), queries `PENDING` rows, publishes `{eventId, eventType, aggregateType, aggregateId, payload}` to Kafka keyed by `merchantId` (guaranteeing **partition-level FIFO ordering per merchant**), and marks rows `PUBLISHED` (or `FAILED` after 3 attempts).
+2. **Immediate Auto-Capture & Manual Capture**: `resolveAuthorization` immediately transitions `AUTHORIZED -> CAPTURING`, calls `paymentAdapterRouter.capture()`, transitions to `CAPTURED`, marks `OrderRecord` as `PAID`, and writes `PAYMENT_STATUS_UPDATED` to `OutboxEvent`. Manual capture (`POST /v1/payment/{paymentId}/capture` → `PaymentServiceImpl.capture`) acquires a pessimistic lock (`findByIdAndMerchantIdForUpdate`), performs the same `AUTHORIZED -> CAPTURING -> CAPTURED` flow, and also marks `OrderRecord` as `PAID`.
+3. **Outbox Poller (`OutboxPoller`)**: Runs every `5s` (`app.kafka.outbox.poll-interval-ms`, ShedLock `payment-outbox-poller`), queries `PENDING` rows, publishes `{eventId, eventType, aggregateType, aggregateId, payload}` to Kafka keyed by `merchantId` (guaranteeing **partition-level FIFO ordering per merchant**), and marks rows `PUBLISHED` (or `FAILED` after 3 attempts via `OutboxEventHandler`, which safely guards null `errorMessage` values as `"Unknown error"`).
 
 ### Phase 6: Kafka Ingestion & Resilient Webhook Delivery
 1. **Kafka Listener**: `WebhookKafkaConsumer` (`operations-service`) consumes `payment.events`, `order.events`, `refund.events`, and `settlement.events` with manual `Acknowledgment`.
 2. **Subscription & Signing**: Fetches matching targets from `merchant-service` (`/internal/merchants/{merchantId}/webhook-targets`), signs `{"event": eventType, "payload": data}` with HMAC-SHA256 (`SignerUtil`) into `X-Rupixo-Signature`, inserts `WebhookEvent` (`PENDING`), and pushes the ID into Redis Sorted Set `webhook-retry`.
-3. **Virtual Thread Delivery**: `WebhookDeliveryScheduler` (`1s` ShedLock) pops due items and dispatches them via Java 25 virtual threads (`WebhookDeliveryExecutor`). `WebhookUrlValidator` performs SSRF checks before posting.
+3. **Virtual Thread Delivery & Concurrency Safety**: `WebhookDeliveryScheduler` (`1s` ShedLock) pops due items atomically from Redis ZSET `webhook-retry` via a Lua script (`WebhookRetryQueue.pollDue`: `ZRANGEBYSCORE` + `ZREM`) and dispatches them via Java 25 virtual threads (`WebhookDeliveryExecutor`). `WebhookDeliveryExecutor` acquires a **per-event `ReentrantLock`** (`ConcurrentHashMap<UUID, ReentrantLock>`), skips events already in a terminal state (`DELIVERED` or `DEAD`), and runs `WebhookUrlValidator` (SSRF check with secure defaults `require-https=true`, `allow-private-targets=false`) before posting.
 4. **Exponential Backoff & DLQ**: Non-2xx responses or timeouts retry with backoff `[1m, 5m, 30m, 2h, 8h, 24h]`. After **7 failed attempts** (or SSRF block), the event moves to `DEAD` + `DlqEvent` and can be replayed via `POST /v1/operations/dlq/{dlqEventId}/replay`.
-5. **Self-Healing DB Reconciliation**: `WebhookDeliveryScheduler.reconcileFromDB` runs every `60s` to re-enqueue due `PENDING` rows missing from Redis.
+5. **Self-Healing DB Reconciliation**: `WebhookDeliveryScheduler.reconcileFromDB` runs every `60s` to re-enqueue due `PENDING` and `FAILED` rows missing from Redis (`enqueueIfAbsent`).
 
 ### Phase 7: Nightly & Sandbox Settlement Engine
 1. **Trigger**: `SettlementEngine` runs daily at `23:00` (`0 0 23 * * ?`) under ShedLock (`operations-settlement-engine`), spawning virtual threads per active merchant. `POST /v1/operations/settlements/trigger` runs the same logic synchronously for sandbox testing.
@@ -94,7 +98,7 @@ All external traffic enters through `api-gateway-service` (`:8080`, Spring Cloud
    $$\text{Fee Amount (2\%)} = \text{round}(\text{Settleable} \times 0.02)$$
    $$\text{GST Amount (18\% of Fee)} = \text{round}(\text{Fee} \times 0.18)$$
    $$\text{Net Payout} = \max(0, \text{Settleable} - \text{Fee} - \text{GST})$$
-3. **Transfer & Resolution**: Persists `Settlement` (`INITIATED` → `TRANSFER_PENDING`) and `SettlementPayment` rows, fetches `SettlementBankDetails` from `merchant-service`, and calls `BankTransferProcessor`. `BankSettlementCallbackSimulator` (`5s` ShedLock) resolves `TRANSFER_PENDING` batches to `PROCESSED`, calls `POST /internal/payments/mark-settled`, and emits `SETTLEMENT_PROCESSED`.
+3. **Deduplication, Transfer & Resolution**: `SettlementTransactionExecutor` filters out already-claimed `paymentId`s and relies on a unique constraint on `settlement_payment.payment_id` (`uk_settlement_payment_payment_id`) so concurrent runs roll back cleanly on `DataIntegrityViolationException`. It persists `Settlement` (`INITIATED` → `TRANSFER_PENDING`, storing `grossAmount`, `refundAmount`, `feeAmount`, `gstAmount`, and `netAmount`) and `SettlementPayment` rows, fetches `SettlementBankDetails` from `merchant-service`, and calls `BankTransferProcessor` (marking `Settlement` `FAILED` with truncated `failureReason` on transfer initiation errors). `BankSettlementCallbackSimulator` (`5s` ShedLock) resolves `TRANSFER_PENDING` batches to `PROCESSED`, calls `POST /internal/payments/mark-settled`, and emits `SETTLEMENT_PROCESSED` (with `settlementId` as a `String`) to `OutboxEvent`.
 
 ---
 
@@ -138,7 +142,7 @@ sequenceDiagram
     GW->>PaySvc: Forward with X-Merchant-Id
     PaySvc->>DB: TX1: Lock OrderRecord, save Payment (CREATED -> AUTHORIZING)
     PaySvc->>VaultSvc: Feign /internal/vault/charge (outside DB TX)
-    VaultSvc->>VaultSvc: Decrypt DEK -> Decrypt PAN -> Charge -> Zero panBytes
+    VaultSvc->>VaultSvc: Verify merchantId -> Decrypt DEK -> Decrypt PAN -> Charge -> Zero panBytes
     VaultSvc-->>PaySvc: PaymentProcessorResponse.Pending(processorRef)
     PaySvc->>DB: TX2: Save processorReference + OutboxEvent (PAYMENT_INITIATED)
     PaySvc-->>Customer: 201 Created (PaymentResponse AUTHORIZING)
@@ -266,7 +270,7 @@ sequenceDiagram
     VS-->>Client: 201 Created (token, lastFour, brand, expiry)
 
     Note over VS,DB: Internal Card Charge Flow (/internal/vault/charge)
-    VS->>DB: Load active CardToken & VaultCard
+    VS->>DB: findByTokenAndMerchantAndRevokedAtIsNull(token, merchantId)
     VS->>ENC: dekEncryptor.decrypt(encryptedDek)
     ENC-->>VS: Plaintext DEK
     VS->>ENC: panEncryptor(DEK).decrypt(encryptedPan)
@@ -301,7 +305,7 @@ flowchart LR
 
     subgraph Result["OutboxEventHandler"]
         OK["handleSuccessfulEvent() -> PUBLISHED"]
-        ERR["handleFailedEvent() -> attempts++, FAILED after 3 attempts"]
+        ERR["handleFailedEvent() -> attempts++, guard null error, FAILED after 3 attempts"]
     end
 
     OB -.->|Read PENDING| Query
@@ -327,8 +331,8 @@ flowchart TD
     Enqueue --> Ack["Acknowledge Kafka Offset"]
 
     subgraph Dispatcher["Virtual Thread Dispatcher"]
-        Sched["WebhookDeliveryScheduler (1s ShedLock)"] --> Pop["ZSET rangeByScore(0, NOW, 100)"]
-        Pop --> VT["Virtual Thread -> WebhookDeliveryExecutor"]
+        Sched["WebhookDeliveryScheduler (1s ShedLock)"] --> Pop["Lua ZRANGEBYSCORE + ZREM (pollDue)"]
+        Pop --> VT["Virtual Thread -> WebhookDeliveryExecutor\n(Per-event ReentrantLock + terminal state guard)"]
         VT --> SSRF["WebhookUrlValidator (SSRF check)"]
         SSRF --> Post["HTTP POST to targetUrl"]
         Post --> Resp{HTTP 2xx?}
@@ -339,7 +343,7 @@ flowchart TD
     end
 
     subgraph Reconcile["Self-Healing Reconciliation"]
-        Cron["reconcileFromDB (60s ShedLock)"] --> Scan["Find due PENDING rows missing from Redis"]
+        Cron["reconcileFromDB (60s ShedLock)"] --> Scan["Find due PENDING/FAILED rows missing from Redis"]
         Scan --> Enqueue
     end
 ```
@@ -366,17 +370,19 @@ sequenceDiagram
 
     loop Each Active Merchant (Virtual Threads)
         Cron->>VT: submit(() -> processForMerchant(merchantId))
-        VT->>PS: GET /internal/payments/unsettled-captured?merchantId=
-        PS-->>VT: List<PaymentSettlementView>
-        alt Has Unsettled Payments
-            VT->>Exec: Settleable = Gross - Refunds
-            VT->>Exec: Fee = round(Settleable * 0.02), GST = round(Fee * 0.18)
-            VT->>Exec: Net = Settleable - Fee - GST
-            VT->>DB: Save Settlement (INITIATED) + SettlementPayment rows
-            VT->>MS: GET /internal/merchants/{id}/settlement-bank-details
-            VT->>Bank: initiate(settlementId, netAmount, bankDetails)
-            Bank-->>VT: bankRegistrationRef
-            VT->>DB: Update Settlement (TRANSFER_PENDING, bankReference)
+        VT->>Exec: processForMerchant(merchantId, settlementDate)
+        Exec->>PS: GET /internal/payments/unsettled-captured?merchantId=
+        PS-->>Exec: List<PaymentSettlementView>
+        Exec->>DB: Filter claimed paymentIds (findExistingPaymentIds)
+        alt Has Unclaimed Payments
+            Exec->>Exec: Settleable = Gross - Refunds
+            Exec->>Exec: Fee = round(Settleable * 0.02), GST = round(Fee * 0.18)
+            Exec->>Exec: Net = Settleable - Fee - GST
+            Exec->>DB: Save Settlement (INITIATED) + SettlementPayment rows (UK payment_id)
+            Exec->>MS: GET /internal/merchants/{id}/settlement-bank-details
+            Exec->>Bank: initiate(settlementId, netAmount, bankDetails)
+            Bank-->>Exec: bankRegistrationRef
+            Exec->>DB: Update Settlement (TRANSFER_PENDING, bankReference) or FAILED
         end
     end
 
@@ -536,16 +542,18 @@ erDiagram
         uuid id PK
         uuid merchant_id
         bigint gross_amount_units
+        bigint refund_amount_units
         bigint fee_amount_units
         bigint gst_amount_units
         bigint net_amount_units
         string status
         string bank_reference
+        string failure_reason
     }
 
     SETTLEMENT_PAYMENT {
         uuid settlement_id PK, FK
-        uuid payment_id PK
+        uuid payment_id PK, UK
     }
 
     WEBHOOK_EVENT {
@@ -577,9 +585,9 @@ erDiagram
 
 ### 4.1 Distributed Idempotency Engine
 Implemented in [IdempotencyFilter.java](../common-lib/src/main/java/dev/pawan/rupixo/common_lib/idempotency/IdempotencyFilter.java) backed by `RedisIdempotencyStore`:
-- **Scope**: Guards `POST`, `PUT`, and `PATCH` requests carrying `X-Idempotency-Key`, scoped by `{merchantId}:{X-Idempotency-Key}` when `merchantId` is present.
+- **Order & Scope**: Registered at `Ordered.HIGHEST_PRECEDENCE + 3` (after `MerchantContextFilter`) on domain services (`api-gateway-service` sets `app.idempotency.enabled: false`). Guards `POST`, `PUT`, and `PATCH` requests carrying `X-Idempotency-Key`, scoped by `{merchantId}:{X-Idempotency-Key}` when `merchantId` is present.
 - **In-Progress Lock**: Claims `SETNX` with an `IN_PROGRESS` sentinel and **30-second TTL**. Concurrent duplicates receive `409 Conflict` (`IDEMPOTENCY_CONFLICT`).
-- **Deterministic Replay**: When the response status is `< 400` and has a non-empty body, `status || body` is stored in Redis for **24 hours** and replayed immediately on retries.
+- **Deterministic Replay**: When the response status is `< 400` and has a non-empty body, `status || body` is stored in Redis for **24 hours** and replayed immediately on retries. If `replay()` encounters a malformed entry missing the `||` separator, it delegates `IdempotencyConflictException` to `HandlerExceptionResolver` and returns immediately without writing a duplicate response.
 - **Automatic Failure Cleanup**: Responses with status `>= 400` delete the Redis key immediately so callers can fix validation/business errors and retry with the same key.
 - **DB Fallback**: `PaymentServiceImpl.initiate` additionally checks `(merchantId, idempotencyKey)` in `payment_db`.
 
@@ -618,13 +626,13 @@ return {1, remaining, 0}
 ```
 
 - **Fail-Open Resilience**: If Redis throws `DataAccessException` or returns null, `SlidingWindowLuaRateLimiter` logs a warning and fails open (`RateLimitResult.allowed(maxRequestsAllowed)`) so payment traffic is never dropped due to a cache outage.
-- **HTTP Headers**: Returns `X-RateLimit-Limit`, `X-RateLimit-Remaining`, and `Retry-After` on `429`.
+- **HTTP Headers**: Returns `X-RateLimit-Limit`, `X-RateLimit-Remaining`, and `Retry-After` (normalized to whole seconds, minimum `1`) on `429`.
 
 ### 4.3 Zero-Downtime API Key Rotation
 Merchants can rotate API credentials without downtime via `POST /v1/merchants/api-keys/{keyId}/rotate`:
-- Preserves the previous BCrypt hash in `previousKeySecretHash` and sets a **24-hour grace period** (`gracePeriodExpiresAt`).
+- Acquires a pessimistic lock (`findByMerchant_IdAndIdForUpdate`), rejects disabled keys (`API_KEY_DISABLED`), preserves the previous BCrypt hash in `previousKeySecretHash`, sets a **24-hour grace period** (`gracePeriodExpiresAt`), and returns the new raw `keySecret` once.
 - During the grace window, `ApiKeyAuthHandler` in `api-gateway-service` accepts requests authenticated with **either the old secret or the new secret**.
-- Immediately evicts stale key metadata from Redis `ApiKeyCache`.
+- Immediately evicts stale key metadata and populates the updated `ApiKeyCacheEntry` in Redis `ApiKeyCache` (with `/internal/api-keys/{keyId}` as fallback).
 
 ### 4.4 Banking & Refund Simulator with Chaos Monkey Engine
 `BankCallbackSimulator` and `BankRefundCallbackSimulator` in `payment-service` are driven by `SimulatorConfig` (`payment.simulator.*`):

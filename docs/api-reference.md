@@ -40,16 +40,16 @@ All external API requests should go through `api-gateway-service` (`:8080`) or t
 | `POST` | `/v1/merchants/api-keys` | JWT / API Key | Create a new API key (`rzp_<env>_<random>`); returns raw `keySecret` once. |
 | `GET` | `/v1/merchants/api-keys` | JWT / API Key | List API keys for the merchant. |
 | `DELETE` | `/v1/merchants/api-keys/{keyId}` | JWT / API Key | Disable (`enabled=false`) an API key and evict it from Redis `ApiKeyCache`. |
-| `POST` | `/v1/merchants/api-keys/{keyId}/rotate` | JWT / API Key | Rotate key secret with a 24-hour grace period for the previous secret and evict cache. |
+| `POST` | `/v1/merchants/api-keys/{keyId}/rotate` | JWT / API Key | Rotate key secret (returns new raw `keySecret` once), set 24h grace period for previous secret, and refresh Redis `ApiKeyCache`. |
 
 ### Webhook Configurations (`/v1/merchants/webhooks`)
 
 | Method | Path | Auth | Description |
 | :--- | :--- | :--- | :--- |
-| `POST` | `/v1/merchants/webhooks` | JWT / API Key | Create an SSRF-validated, AES-encrypted webhook endpoint; returns raw secret once. |
+| `POST` | `/v1/merchants/webhooks` | JWT / API Key | Create an SSRF-validated (`https?://.+`, HTTPS-only & no private targets by default), AES-encrypted webhook endpoint; returns raw secret once. |
 | `GET` | `/v1/merchants/webhooks` | JWT / API Key | List merchant webhook configurations (secrets masked/omitted). |
 | `GET` | `/v1/merchants/webhooks/{id}` | JWT / API Key | Get a single webhook configuration by ID. |
-| `PUT` | `/v1/merchants/webhooks/{id}` | JWT / API Key | Update `targetUrl` and subscribed `eventTypes`. |
+| `PUT` | `/v1/merchants/webhooks/{id}` | JWT / API Key | Update `targetUrl` (`https?://.+`, SSRF-validated) and subscribed `eventTypes`. |
 | `DELETE` | `/v1/merchants/webhooks/{id}` | JWT / API Key | Delete a webhook configuration. |
 
 ---
@@ -80,7 +80,7 @@ All external API requests should go through `api-gateway-service` (`:8080`) or t
 | Method | Path | Auth | Description |
 | :--- | :--- | :--- | :--- |
 | `POST` | `/v1/payment` | JWT / API Key | Initiate a payment (`CARD`: `{ "token" }`, `UPI`: `{ "vpa" }`, or `NET_BANKING`: `{ "BANK": "HDFC" }`). Requires `X-Idempotency-Key` header. |
-| `POST` | `/v1/payment/{paymentId}/capture` | JWT / API Key | Manually capture an `AUTHORIZED` payment. |
+| `POST` | `/v1/payment/{paymentId}/capture` | JWT / API Key | Manually capture an `AUTHORIZED` payment, mark the parent order `PAID`, and emit `PAYMENT_STATUS_UPDATED`. |
 | `GET` | `/v1/payments` | JWT / API Key | List merchant payments (optional `?status=` or `?orderId=` filters). |
 | `GET` | `/v1/payments/{paymentId}` | JWT / API Key | Get `PaymentDetailResponse` including ordered state transitions. |
 | `GET` | `/v1/payments/{paymentId}/transitions` | JWT / API Key | Get `PaymentTransitionLog` audit trail for a payment. |
@@ -135,7 +135,7 @@ All external API requests should go through `api-gateway-service` (`:8080`) or t
 | `payment-service` | `GET` | `/internal/payments/unsettled-captured` | Return `CAPTURED` payments ready for settlement for a `merchantId`. |
 | `payment-service` | `POST` | `/internal/payments/mark-settled` | Mark a `List<UUID>` of payments as `SETTLED`. |
 | `vault-service` | `POST` | `/internal/vault/tokenize` | Internal card tokenization endpoint used by `CheckoutController`. |
-| `vault-service` | `POST` | `/internal/vault/charge` | Decrypt card PAN for an active token and submit to `CardPaymentProcessor`. |
+| `vault-service` | `POST` | `/internal/vault/charge` | Verify `merchantId` ownership of active `CardToken`, decrypt card PAN, and submit to `CardPaymentProcessor`. |
 
 ---
 
@@ -162,7 +162,7 @@ All REST errors handled by [GlobalExceptionHandler.java](../common-lib/src/main/
 | :--- | :--- | :--- |
 | `400 Bad Request` | `VALIDATION_FAILED`, `INVALID_ARGUMENT`, `INVALID_STATE_TRANSITION`, `MALFORMED_REQUEST_BODY`, `INVALID_PARAMETER`, or domain rule code | Bean validation failure, bad JSON/parameter, illegal FSM transition, or `BusinessRuleViolationException`. |
 | `401 Unauthorized` | `UNAUTHORIZED` | Missing/invalid JWT or API key credentials at `api-gateway-service`. |
-| `403 Forbidden` | `FORBIDDEN` | Attempted external access to `/internal/**` through `api-gateway-service`. |
+| `403 Forbidden` | `FORBIDDEN` | Attempted external access to `/internal/**`, or auth-mode mismatch (JWT on API-key-only route / API key on JWT-only route) at `api-gateway-service`. |
 | `404 Not Found` | `<RESOURCE>_NOT_FOUND` | `ResourceNotFoundException` (e.g., `ORDER_NOT_FOUND`, `PAYMENT_NOT_FOUND`). |
 | `409 Conflict` | `DUPLICATE_MERCHANT_EMAIL`, `ORDER_RECEIPT_DUPLICATE`, `IDEMPOTENCY_CONFLICT`, `DATA_INTEGRITY_VIOLATION` | Duplicate resource, in-flight `X-Idempotency-Key` collision, or DB constraint violation. |
 | `429 Too Many Requests` | `RATE_LIMIT_EXCEEDED` | API key sliding-window quota exceeded (`GatewayAuthFilter` sets `Retry-After`; `GlobalExceptionHandler` sets `X-RateLimit-Remaining`, `Retry-After`, `X-RateLimit-Reset`). |

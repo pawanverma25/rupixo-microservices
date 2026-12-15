@@ -67,7 +67,7 @@ Take the returned `keyId` and one-time `keySecret`, then Base64-encode `keyId:ke
 
 ## 5. Register a Webhook Listener (Optional)
 
-You can point a webhook at `operations-service`'s built-in test sink (`POST http://localhost:9020/webhook/success` directly on `operations-service`, since `GatewayRoutesConfig` does not map `/webhook/**` by default, or the Next.js receiver at `http://localhost:3000/api/webhook-receiver`):
+You can register an HTTPS webhook endpoint (validated against `https?://.+` and SSRF rules with `app.webhook.require-https=true` and `app.webhook.allow-private-targets=false` by default). For local testing against `operations-service`'s built-in sink (`POST http://localhost:9020/webhook/success` directly on `operations-service`, since `GatewayRoutesConfig` does not map `/webhook/**` by default) or the Next.js receiver (`http://localhost:3000/api/webhook-receiver`), set `app.webhook.require-https=false` and `app.webhook.allow-private-targets=true` in your local config:
 
 ```bash
 curl -X POST http://localhost:8080/v1/merchants/webhooks \
@@ -149,7 +149,7 @@ curl -X POST http://localhost:8080/v1/payment \
 - Alternative `paymentMethod` / `methodDetails` payloads:
   - **UPI**: `"paymentMethod": "UPI", "methodDetails": { "vpa": "customer@okicici" }`
   - **NetBanking**: `"paymentMethod": "NET_BANKING", "methodDetails": { "BANK": "HDFC" }` (note uppercase `"BANK"` key)
-- Within 1–5 seconds (under `ChaosMode.NORMAL`), `BankCallbackSimulator` transitions the payment through `AUTHORIZING` → `AUTHORIZED` → `CAPTURING` → `CAPTURED` and marks the order `PAID`.
+- Within 1–5 seconds (under `ChaosMode.NORMAL`), `BankCallbackSimulator` transitions the payment through `AUTHORIZING` → `AUTHORIZED` → `CAPTURING` → `CAPTURED` and marks the order `PAID` (manual capture via `POST /v1/payment/{paymentId}/capture` also marks the order `PAID`).
 - `OutboxPoller` publishes `PAYMENT_STATUS_UPDATED` to Kafka (`payment.events`), and `operations-service` delivers signed webhooks.
 
 Inspect the state transition audit trail at any time:
